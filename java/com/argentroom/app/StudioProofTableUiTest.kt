@@ -54,6 +54,31 @@ class StudioProofTableUiTest {
         compose.runOnIdle { assertEquals(listOf("silver"),writes) }
     }
 
+    @Test @Config(qualifiers = "en-rUS-w760dp-h420dp-land-mdpi")
+    fun landscapeDeskShowsTheCurrentAndCandidatePrintSideBySideWithoutApplying() {
+        val writes = mutableListOf<String>()
+        val samples = plates
+        compose.setContent {
+            CompositionLocalProvider(LocalSpReduceMotion provides true, LocalStudioResolvedDark provides false) {
+                StudioProofTableEntry(samples, "same-source", "amber", true, { true }, writes::add)
+            }
+        }
+        compose.onNodeWithTag("proof-table.open").performClick()
+        compose.onNodeWithTag("proof-table.pick.silver").performScrollTo().performClick()
+        compose.onNodeWithTag("proof-table.reference").assertIsDisplayed()
+        compose.onNodeWithText("Amber  /  Silver").assertExists()
+        compose.onNodeWithTag("proof-table.apply").assertIsEnabled()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+        if (System.getenv("ARGENTROOM_STUDIO_PROOFS") == "1") {
+            val out = java.io.File("build/reports/studio-proofs/workbench-landscape.png")
+            out.parentFile.mkdirs()
+            out.outputStream().use { stream -> check(compose.onNode(isDialog()).captureToImage()
+                .asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream)) }
+        }
+        compose.onNodeWithTag("proof-table.close").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
     @Test fun themeSwitchLeavesActualPhotographicPixelsUnchanged() {
         val dark = androidx.compose.runtime.mutableStateOf(false)
         val samples=plates
