@@ -449,6 +449,35 @@ class SpMaterialBrowserUiTest {
         assertEquals("kodak_portra_400", profileIds.last())
     }
 
+    /** The real catalog, not tokens alone: changing daylight while typing must retain
+     * the exact search/recipe and switch the surrounding desk's rendered pixels. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun stockDeskThemeRedrawsChromeWithoutRestartingSearchOrApplyingARecipe() {
+        val dark = mutableStateOf(true)
+        val original = host.state.snapshot()
+        compose.setContent {
+            SpektraTheme(dark = dark.value, dynamicColor = false) {
+                CompositionLocalProvider(LocalSpReduceMotion provides true) {
+                    Box(Modifier.width(366.dp).height(440.dp)) { SpMaterialList(host, false, memory, true) }
+                }
+            }
+        }
+        action(R.string.sp_search_materials).performClick()
+        val input = compose.onNode(hasSetTextAction())
+        input.performTextReplacement("portra")
+        fun deskRed() = compose.onNodeWithTag("materials.viewing-desk").captureToImage().asAndroidBitmap()
+            .let { android.graphics.Color.red(it.getPixel(1, it.height / 2)) }
+        val night = deskRed()
+        inspectDesk("film-search", "dark")
+        compose.runOnIdle { dark.value = false }
+        input.assertTextContains("portra")
+        val day = deskRed()
+        inspectDesk("film-search", "light")
+        assertTrue("night=$night day=$day", night < 64 && day > 210)
+        compose.runOnIdle { assertTrue(host.picks.isEmpty()); assertEquals(original, host.state.snapshot()) }
+    }
+
     // Optional local visual inspection. The regression itself needs no photo, files or network.
     private val proofs get() = File("build/reports/desk-proofs").takeIf { System.getenv("ARGENTROOM_DESK_PROOFS") == "1" }
     private fun proofPhoto() =

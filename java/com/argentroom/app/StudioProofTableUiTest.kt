@@ -3,6 +3,7 @@ package com.argentroom.app
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -51,6 +52,25 @@ class StudioProofTableUiTest {
         compose.onNodeWithTag("proof-table.pick.silver").performScrollTo().performClick()
         compose.onNodeWithTag("proof-table.apply").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf("silver"),writes) }
+    }
+
+    @Test fun themeSwitchLeavesActualPhotographicPixelsUnchanged() {
+        val dark = androidx.compose.runtime.mutableStateOf(false)
+        val samples=plates
+        compose.setContent {
+            CompositionLocalProvider(LocalSpReduceMotion provides true, LocalStudioResolvedDark provides dark.value) {
+                StudioProofTableDialog(samples, "amber", true, {}, {})
+            }
+        }
+        fun measured(): Int {
+            val bmp=compose.onNodeWithContentDescription("Amber").captureToImage().asAndroidBitmap()
+            return bmp.getPixel(bmp.width / 2, bmp.height / 2)
+        }
+        val day=measured()
+        compose.runOnIdle { dark.value=true }
+        val night=measured()
+        assertEquals(0xff36301c.toInt(), day)
+        assertEquals(day, night)
     }
 
     @Test fun invalidatedRevisionAtCommitNeverChangesAnEdit() {
