@@ -1,0 +1,4 @@
+1cbd0401b961d57e6fa7edec66287fbc96c9ee3b4eb094d3ee03f4db3567aef0  Argentroom-v2.0.5.apk
+95c6b5bf5d7bccc3b407e25593e1844ec02bdeef919069f4bd269c72cacfb9e9  Argentroom-v2.0.5-libraw-source-relink.zip
+d05e606cea99d13eacdb90d0b0219afe047fdd94c9d82dece34e2c9fb2c33535  Argentroom-v2.0.5-app.spdx.json
+bdc839bbef8840ba8ecae748ab3f1cf0a588f25d4b3895457aec254752889b94  Argentroom-v2.0.5-libraw.spdx.json
