@@ -69,6 +69,12 @@ unzip -oq "$APK" 'classes*.dex' -d "$WORK"
 DEXES=("$WORK"/classes*.dex)
 [ "${#DEXES[@]}" -gt 0 ] || { echo "FAIL: no classes*.dex inside $APK"; exit 2; }
 
+# This string belongs to the 170+ field comparison compiled ONLY into JVM/device tests.
+# Search the final DEX, not a possibly R8-renamed class descriptor.
+if LC_ALL=C grep -aFq 'rich Params typed sentinel mismatch:' "${DEXES[@]}"; then
+    echo "FAIL: editor fixture expectation table leaked into the production APK"; exit 1
+fi
+
 DUMP="$WORK/dump.txt"
 for d in "${DEXES[@]}"; do "$DEXDUMP" "$d" >> "$DUMP"; done
 [ -s "$DUMP" ] || { echo "FAIL: dexdump produced no output — the parse below would be vacuous"; exit 2; }
@@ -145,7 +151,7 @@ check_class 'Lcom/argentroom/app/export/ExportTerminalOutcome$Cancelled;'
 # Ticket #139's separate test APK has exactly one target-app bridge. Assert every descriptor the
 # instrumentation resolves so a passing source keep rule can never hide a broken final APK.
 check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' field 'INSTANCE' 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;'
-check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'arm' '()V'
+check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'arm' '(Ljava/util/function/BiConsumer;)V'
 check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'reset' '()V'
 check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'requestDestination' '(Ljava/lang/String;)J'
 check_member 'Lcom/argentroom/app/diagnostics/Ticket139EditorTestBridge;' method 'currentDestination' '()Ljava/lang/String;'

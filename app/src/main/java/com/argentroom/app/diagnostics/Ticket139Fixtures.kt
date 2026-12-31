@@ -310,7 +310,5 @@ internal object Ticket139Fixtures {
         check(params.crop) { "enabled crop was not restored" }
         check(params.cropCenter == (0.43f to 0.57f)) { "asymmetric crop center was not restored" }
         check(params.cropSize == (0.62f to 0.38f)) { "asymmetric crop size was not restored" }
-
-        Ticket139ParamsOracle.verifyPersistedParamsSentinels(document.current.paramsJson)
     }
 }

@@ -5,11 +5,14 @@ package com.argentroom.app.diagnostics
 
 import android.content.Context
 import androidx.annotation.Keep
+import java.util.function.BiConsumer
+import org.json.JSONObject
 
 /**
  * Fixed-fixture facade called by the separately shrunk release AndroidTest APK. Production code
  * uses the internal, default-off [Ticket139EditorProbe]; this class deliberately exposes only
- * scalar/context operations and no source URI, recipe, bitmap, flow or native handle.
+ * scalar/context operations and a read-only verifier for the fixed test recipe, never arbitrary
+ * sources, bitmap buffers, flows or native handles.
  */
 @Keep
 object Ticket139EditorTestBridge {
@@ -19,7 +22,8 @@ object Ticket139EditorTestBridge {
     }
 
     /** Explicitly arm the otherwise inert in-process probe before launching the target Activity. */
-    @JvmStatic fun arm() = Ticket139EditorProbe.arm()
+    @JvmStatic fun arm(verifier: BiConsumer<JSONObject, String>) =
+        Ticket139EditorProbe.arm(verifier)
 
     /** Clear all probe state and restore the production-default disarmed state. */
     @JvmStatic fun reset() = Ticket139EditorProbe.reset()

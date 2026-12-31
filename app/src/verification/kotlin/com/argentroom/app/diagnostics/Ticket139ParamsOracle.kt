@@ -4,17 +4,12 @@
  */
 package com.argentroom.app.diagnostics
 
-import com.argentroom.app.*
-import com.argentroom.app.editor.*
-import com.argentroom.app.library.*
-import com.argentroom.app.look.*
-import com.argentroom.app.render.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The independent field-level oracle the #139 probe and its unit tests check persisted
- * ParamsState JSON against. Split out of [Ticket139EditorProbe] (#273).
+ * Independent fixture expectations compiled into the test APK and JVM tests only.
+ * The parameter tree reaches this verifier after the actual target application parsed it.
  */
 internal object Ticket139ParamsOracle {
     private val EXPECTED_PERSISTED_PARAMS_FIELDS = setOf(
@@ -109,6 +104,7 @@ internal object Ticket139ParamsOracle {
         "enlarger.yFilterShift",
         "enlarger.mFilterShift",
         "enlarger.lensBlur",
+        "enlarger.lensBlurModelVersion",
         "enlarger.diffusion.active",
         "enlarger.diffusion.family",
         "enlarger.diffusion.strength",
@@ -138,6 +134,7 @@ internal object Ticket139ParamsOracle {
         "output.digitalIntermediate",
         "output.diBlue",
         "print.extendedDynamicRange",
+        "print.midgrayReferenceModelVersion",
         "grain.active",
         "grain.sublayersActive",
         "grain.particleAreaUm2",
@@ -330,6 +327,7 @@ internal object Ticket139ParamsOracle {
         "enlarger.yFilterShift" to number("0.03"),
         "enlarger.mFilterShift" to number("-0.02"),
         "enlarger.lensBlur" to number("0.12"),
+        "enlarger.lensBlurModelVersion" to number("1"),
         "enlarger.diffusion.active" to flag(false),
         "enlarger.diffusion.family" to text("cinebloom"),
         "enlarger.diffusion.strength" to number("0.37"),
@@ -359,6 +357,7 @@ internal object Ticket139ParamsOracle {
         "output.digitalIntermediate" to flag(true),
         "output.diBlue" to flag(true),
         "print.extendedDynamicRange" to flag(true),
+        "print.midgrayReferenceModelVersion" to number("1"),
         "grain.active" to flag(false),
         "grain.sublayersActive" to flag(false),
         "grain.particleAreaUm2" to number("0.3"),
@@ -434,10 +433,10 @@ internal object Ticket139ParamsOracle {
      * default and rich encoders accidentally omit the same field.
      */
     internal fun verifyPersistedParamsSentinels(
-        paramsJson: String,
+        parsed: JSONObject,
         expectedExposure: String = "1.25",
     ) {
-        val actual = persistedParamsFieldValues(AtomicJsonStore.parseObject(paramsJson))
+        val actual = persistedParamsFieldValues(parsed)
         check(EXPECTED_PERSISTED_PARAMS_SENTINELS.keys == EXPECTED_PERSISTED_PARAMS_FIELDS) {
             "typed Params oracle drifted from the independent schema path inventory"
         }

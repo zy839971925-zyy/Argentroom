@@ -29,7 +29,12 @@ android {
     sourceSets.getByName("main").assets.srcDir(rootProject.file("docs/releases"))
     // Host tests live on a release-independent, commit-pinned QA ref. The ordinary
     // APK, its manifest, and its on-device same-artifact qualification need no submodule.
+    // The fixed editor-restore oracle is shared by host/device tests, never by the app.
+    sourceSets.named("androidTest") {
+        kotlin.directories += project.file("src/verification/kotlin").absolutePath
+    }
     sourceSets.named("test") {
+        kotlin.directories += project.file("src/verification/kotlin").absolutePath
         kotlin.directories += rootProject.file("qa/android/java").absolutePath
         resources.srcDir(rootProject.file("qa/android/resources"))
     }

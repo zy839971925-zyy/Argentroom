@@ -59,7 +59,7 @@ The Android entry points are [the finder](../app/src/main/java/com/argentroom/ap
 | `.masks` | Local masks and their compositor. |
 | `.library` | Library, albums, phone gallery, viewer, slideshow, versions. |
 | `.settings` | Settings, About (with the open-source component list), help, language, welcome. |
-| `.diagnostics` | Crash capture, the persistent event log, Android exit history, device/GPU summary, the report export, release test probes (Ticket139*). |
+| `.diagnostics` | Crash capture, the persistent event log, Android exit history, device/GPU summary, the report export, the narrow in-process observations needed to test the actual minified release (Ticket139*). The large fixed-parameter oracle lives only in `app/src/verification/kotlin` and is shared by host and device tests. |
 | `.update` | Release checks, verified APK downloads and installation hand-off; only the direct-release variant enables network updates. |
 
 ## Engine

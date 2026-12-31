@@ -24,6 +24,7 @@ import com.argentroom.app.diagnostics.Ticket139ProcessFiles.writeProcessOracle
 import com.argentroom.app.masks.MaskComponent
 import com.argentroom.engine.SpektraEngine
 import java.util.UUID
+import java.util.function.BiConsumer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -109,13 +110,19 @@ internal object Ticket139EditorProbe : EditorProbe {
     override val previewCompletionRequests: Flow<PreviewCompletionRequest> =
         previewCompletionCommands.receiveAsFlow()
 
-    fun arm() {
+    // The fixed 170+ field/value oracle belongs to the matched, separately installed
+    // instrumentation APK. A successful fixture check cannot be produced without it.
+    private val paramsVerifier = AtomicReference<BiConsumer<JSONObject, String>?>(null)
+
+    fun arm(verifier: BiConsumer<JSONObject, String>) {
         clearState()
+        paramsVerifier.set(verifier)
         armed.set(true)
     }
 
     fun reset() {
         armed.set(false)
+        paramsVerifier.set(null)
         clearState()
     }
 
@@ -770,16 +777,14 @@ internal object Ticket139EditorProbe : EditorProbe {
     internal fun activityFixtureOracle(): EditorSessionDocument =
         richDocument(durableSource = false, runningExport = false)
 
-    private fun verifyRichCursor(document: EditorSessionDocument) = Ticket139Fixtures.verifyRichCursor(
-        document,
-        checkNotNull(expectedEditorOracle.get()) { "complete tool oracle is missing" }.tool,
-    )
-
-    /** Delegates to [Ticket139ParamsOracle.verifyPersistedParamsSentinels]. */
-    internal fun verifyPersistedParamsSentinels(
-        paramsJson: String,
-        expectedExposure: String = "1.25",
-    ) = Ticket139ParamsOracle.verifyPersistedParamsSentinels(paramsJson, expectedExposure)
+    private fun verifyRichCursor(document: EditorSessionDocument) {
+        Ticket139Fixtures.verifyRichCursor(
+            document,
+            checkNotNull(expectedEditorOracle.get()) { "complete tool oracle is missing" }.tool,
+        )
+        val verify = checkNotNull(paramsVerifier.get()) { "test APK parameters verifier is missing" }
+        verify.accept(AtomicJsonStore.parseObject(document.current.paramsJson), "1.25")
+    }
 
     private fun verifyAgainstExpectedOracle(
         document: EditorSessionDocument,

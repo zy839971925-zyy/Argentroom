@@ -10,13 +10,13 @@ import android.content.Context
 object Ticket139SessionChecks {
     @JvmStatic
     fun prepareActivityProbe(context: Context) {
-        Ticket139EditorTestBridge.arm()
+        Ticket139EditorTestBridge.arm(Ticket139ParamsOracle::verifyPersistedParamsSentinels)
         Ticket139EditorTestBridge.prepareActivityProbe(context)
     }
 
     @JvmStatic
     fun prepareAuthorizedMaskActivityProbe(context: Context) {
-        Ticket139EditorTestBridge.arm()
+        Ticket139EditorTestBridge.arm(Ticket139ParamsOracle::verifyPersistedParamsSentinels)
         Ticket139EditorTestBridge.prepareAuthorizedMaskActivityProbe(context)
     }
 
@@ -26,7 +26,7 @@ object Ticket139SessionChecks {
 
     @JvmStatic
     fun prepareProcessDeathProbe(context: Context) {
-        Ticket139EditorTestBridge.arm()
+        Ticket139EditorTestBridge.arm(Ticket139ParamsOracle::verifyPersistedParamsSentinels)
         Ticket139EditorTestBridge.prepareProcessDeathProbe(context)
     }
 
@@ -62,7 +62,7 @@ object Ticket139SessionChecks {
 
     @JvmStatic
     fun verifyProcessRecoveryBeforeLaunch(context: Context): String {
-        Ticket139EditorTestBridge.arm()
+        Ticket139EditorTestBridge.arm(Ticket139ParamsOracle::verifyPersistedParamsSentinels)
         return Ticket139EditorTestBridge.verifyProcessRecoveryBeforeLaunch(context)
     }
 
