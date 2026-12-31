@@ -73,7 +73,10 @@ class CameraPrivateRecipeRecoveryTest {
         val sha=shaGeometry(source)
         val correct=CameraRawFraming(3.4f,listOf(4048 to 3044),4.67f,true,6)
         val wrong=correct.copy(fullSizes=listOf(8192 to 6144))
-        for((index,framing) in listOf(correct,wrong).withIndex()){
+        // The third request has matching dimensions, focal and orientation but the logical
+        // owner never established an optical field. A header-only reopen has no pixel witness.
+        val ambiguous=correct.copy(verifyCompanionField=true)
+        for((index,framing) in listOf(correct,wrong,ambiguous).withIndex()){
             val capture=SpCameraStorage.newCapture(app,1726789012345L+index*1000)
             try{
                 capture.recordShutter(request(framing))

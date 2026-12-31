@@ -129,6 +129,29 @@ class DngRecoveryGeometryTest{
         tag(13,50719,3,2,0);tag(14,50720,3,2,0);b.putShort(10+14*12+8,128);b.putShort(10+14*12+10,96)
         change(b);return File.createTempFile("raw-recovery-mosaic-",".dng").also{it.writeBytes(b.array())}
     }
+    @Test fun headerWithoutCompanionCannotReinstateAnUnprovenLogicalCrop() {
+        // A genuine DNG-format CFA plane, not EXIF thumbnail geometry. The journal may
+        // survive without the same-exposure JPEG through a late callback or process death.
+        for (little in listOf(true, false)) {
+            val source = mosaic(little) { b ->
+                // Replace optional DefaultCropOrigin with an upright sensor orientation.
+                val pos = 10 + 13 * 12
+                b.putShort(pos, 274); b.putShort(pos + 2, 3); b.putInt(pos + 4, 1); b.putShort(pos + 8, 1)
+            }
+            try {
+                val before = shaGeometry(source)
+                val known = CameraRawFraming(2f, listOf(128 to 96), expectedOrientation=1)
+                val provisional = known.copy(verifyCompanionField=true)
+                val direct = privateRawFrame(source, known)
+                assertEquals(known, direct.framing)
+                val restored = privateRawFrame(source, provisional)
+                assertEquals(4f / 3f, restored.actualAspect!!, 0f)
+                assertEquals("Full-size IFD metadata cannot be used as missing same-shot pixel evidence",
+                    CameraRawFraming(), restored.framing)
+                assertEquals(before, shaGeometry(source))
+            } finally { source.delete() }
+        }
+    }
     @Test fun malformedReducedOrAmbiguousGeometryCannotAuthorizeSecondCrop(){
         for(little in listOf(true,false)){
             fun check(change:(ByteBuffer)->Unit={},test:(File)->Unit){val f=mosaic(little,change);try{test(f)}finally{f.delete()}}
