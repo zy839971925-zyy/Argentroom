@@ -7,9 +7,12 @@
 ```sh
 python3 tools/qa/android_suite.py init
 ./gradlew :app:testDebugUnitTest
+python3 tools/qa/android_suite.py report --full app/build/test-results/testDebugUnitTest
 ```
 
 Windows 使用 `python` 与 `gradlew.bat`。断网前先初始化；已经匹配的干净 checkout 不访问网络。源码 ZIP 不包含 Git 对象，请使用 Git checkout 运行完整套件。CI 也按 gitlink 初始化；提交、文件不一致或未取回时必须失败，不允许“零测试通过”。
+
+完整 CI 对照固定 QA 源码与 Gradle 真实结果：每个含 JUnit 用例的顶层类都须出现在结果中；单独标记仅因外部夹具缺少而跳过的项目，快门、真实裁切、保存等固定核心用例必须实跑通过，不能用单个合规测试或过滤后的报告冒充全套。专项测试仍可用不带 `--full` 的报告。不会为生成报告重跑一次测试。
 
 **改测试：** 在 `quality/android-regression-suite` 的工作分支提交被测行为、用例和夹具改动；把对应提交推到仓库，再在产品分支 `git add qa/android` 更新锁定。不要把运行记录、手机照片或 APK 放入 QA。只有升级 pin，产品才会采用新测试；验证永远不用该分支的浮动 HEAD。
 

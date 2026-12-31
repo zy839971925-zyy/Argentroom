@@ -5,7 +5,8 @@ from pathlib import Path
 import argparse
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import ParseError
+from android_results import required_classes, required_journeys, verify_results
 
 ROOT = Path(__file__).resolve().parents[2]
 SUB = Path("qa/android")
@@ -19,7 +20,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("check", "init", "report"))
     parser.add_argument("results", nargs="?", type=Path, help="Gradle test result directory (report only)")
+    parser.add_argument("--full", action="store_true", help="require all pinned classes discovered and core journeys actually passed")
     args = parser.parse_args()
+    if args.full and args.mode != "report":
+        parser.error("--full is only valid with report")
     if (args.mode == "report") != (args.results is not None):
         parser.error("report requires exactly one test results directory")
     # The index, rather than branch tip, is authoritative. Using the index also
@@ -52,19 +56,13 @@ def main():
           f"{len(sources)} Kotlin files, {len(fixtures)} fixture files; QA clean and pinned.")
 
     if args.mode == "report":
-        # Count actual per-test results, not source file count; missing XML is a failed gate.
-        cases = [case for f in sorted(args.results.glob("TEST-*.xml"))
-                 for case in ET.parse(f).getroot().iter("testcase")]
-        skipped = sum(case.find("skipped") is not None for case in cases)
-        failed = sum(case.find("failure") is not None or case.find("error") is not None for case in cases)
-        executed = len(cases) - skipped
-        print(f"JVM results: {executed} executed, {failed} failed, {skipped} skipped.")
-        if executed < 1 or failed:
-            raise ValueError("Real executed passing test evidence is required.")
+        expected = required_classes(checkout / path for path in sources) if args.full else None
+        journeys = required_journeys(checkout / "required-jvm-journeys.txt", expected) if args.full else None
+        verify_results(args.results, expected, journeys)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, ET.ParseError, subprocess.CalledProcessError) as e:
+    except (ValueError, OSError, ParseError, subprocess.CalledProcessError) as e:
         sys.exit(str(e))

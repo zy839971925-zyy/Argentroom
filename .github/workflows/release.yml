@@ -549,6 +549,7 @@ jobs:
             :lib:tiffwriter:testReleaseUnitTest \
             :app:lintRelease \
             --stacktrace
+          python3 tools/qa/android_suite.py report --full app/build/test-results/testReleaseUnitTest | tee -a "$GITHUB_STEP_SUMMARY"
           printf 'PASS\n' > build/release-gates/release-jvm-tests-and-lint
 
       - name: Assemble unsigned minified release candidate
@@ -618,7 +619,7 @@ jobs:
           test -s app/build/outputs/mapping/release/mapping.txt
           test -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           "$BT/zipalign" -c -v -P 16 4 "$APK"
-          bash tools/r8_check/check_release_dex.sh "$APK" "$BT"
+          bash tools/r8_check/check_release_dex.sh "$APK" "$BT" app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
           ELF_ROOT="$(mktemp -d)"
           trap 'rm -rf "$ELF_ROOT"' EXIT
           unzip -oq "$APK" 'lib/arm64-v8a/*.so' -d "$ELF_ROOT"
@@ -1302,7 +1303,7 @@ jobs:
           BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/zipalign" -c -v -P 16 4 "$APK"
           "$BT/zipalign" -c -v -P 16 4 "$TEST_APK"
-          bash tools/r8_check/check_release_dex.sh "$APK" "$BT"
+          bash tools/r8_check/check_release_dex.sh "$APK" "$BT" "$TEST_APK"
           TEST_MANIFEST="$("$BT/aapt" dump xmltree "$TEST_APK" AndroidManifest.xml)"
           if [[ "$TEST_MANIFEST" != *'E: instrumentation'* ]] || \
              [[ "$TEST_MANIFEST" != *'android:name(0x01010003)="com.argentroom.app.ReleaseCandidateSmokeInstrumentation"'* ]] || \

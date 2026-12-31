@@ -27,13 +27,14 @@
 # The defect only exists in the shrunk dex. So this check reads the dex.
 #
 # USAGE
-#   tools/r8_check/check_release_dex.sh <path-to-minified.apk> [build-tools-dir]
+#   tools/r8_check/check_release_dex.sh <path-to-minified.apk> [build-tools-dir] [matching-androidTest.apk]
 # In CI, run it after :app:assembleRelease (see .github/workflows/release.yml).
 set -euo pipefail
 shopt -s nullglob
 
 APK="${1:-}"
 BT="${2:-${ANDROID_HOME:-/opt/android-sdk}/build-tools/36.0.0}"
+TEST_APK="${3:-}"
 
 # With no APK argument, look where :app:assembleRelease puts one. A tool that
 # prints a usage line when the obvious artifact is sitting right there invites
@@ -193,8 +194,10 @@ check_member 'Lcom/argentroom/app/editor/Category;' method 'getLabelRes' '()I'
 check_member 'Lcom/argentroom/app/editor/Category;' field 'GRAIN' 'Lcom/argentroom/app/editor/Category;'
 
 # Ticket #177's benchmark phase drives the production export path across the APK boundary.
-check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'decodeToLinearProPhoto' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
-check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'bitmapToLinearProPhoto' '(Landroid/graphics/Bitmap;ZLkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'decodeToLinearProPhoto' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;ZLjava/lang/Long;ZLjava/lang/Double;Lcom/argentroom/app/editor/ExifOrientation;Lcom/argentroom/app/editor/SourceRotation;)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'decodeToLinearProPhoto$default' '(Landroid/content/Context;Landroid/net/Uri;ILkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;ZLjava/lang/Long;ZLjava/lang/Double;Lcom/argentroom/app/editor/ExifOrientation;Lcom/argentroom/app/editor/SourceRotation;ILjava/lang/Object;)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'bitmapToLinearProPhoto' '(Landroid/graphics/Bitmap;ZLkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;ZZ)Lcom/argentroom/engine/LinearImage;'
+check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'bitmapToLinearProPhoto$default' '(Landroid/graphics/Bitmap;ZLkotlin/jvm/functions/Function0;Lcom/argentroom/app/render/DecodeTimings;ZZILjava/lang/Object;)Lcom/argentroom/engine/LinearImage;'
 # #174 observes the original/compare transfer through the public image API.
 check_member 'Lcom/argentroom/engine/LinearImage;' method '<init>' '(Ljava/nio/ByteBuffer;IILjava/lang/String;)V'
 check_member 'Lcom/argentroom/app/render/ImagePipelineKt;' method 'linearToDisplayArgb' '(Lcom/argentroom/engine/LinearImage;)[I'
@@ -204,10 +207,10 @@ check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getBitmapDecode
 check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getGetPixelsMs' '()J'
 check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getConvertMs' '()J'
 check_member 'Lcom/argentroom/app/render/DecodeTimings;' method 'getUsedNativeIngress' '()Z'
-check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsTiff' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
-check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsTiff$default' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;'
-check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsPng16' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
-check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsPng16$default' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsTiff' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsTiff$default' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsPng16' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;'
+check_member 'Lcom/argentroom/app/export/GalleryExportKt;' method 'saveSimResultAsPng16$default' '(Landroid/content/Context;Lcom/argentroom/engine/SimResult;Lcom/argentroom/app/export/OutputDescriptor;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;'
 # #174's output-contract check packs a reference row and calls the 3-argument helper.
 check_member 'Lcom/argentroom/app/render/DisplayBitmapsKt;' method 'packToArgb' '([F[II)V'
 check_member 'Lcom/argentroom/app/render/DisplayBitmapsKt;' method 'simResultToBitmap$default' '(Ljava/nio/ByteBuffer;IILcom/argentroom/engine/ColorSpace;ILjava/lang/Object;)Landroid/graphics/Bitmap;'
@@ -346,6 +349,18 @@ for cand in python3 python; do
 done
 # A missing interpreter must fail, not skip: a skipped inventory is a silent pass.
 [ -n "$PY" ] || { echo "FAIL: python 3.9+ not found — cannot generate the JNI inventory"; exit 2; }
+# In the release workflow, compare the separately compiled witness's actual
+# invoke instructions as well. This supplements (never replaces) static ABI
+# requirements and does not rebuild or change either artifact.
+if [[ -n "$TEST_APK" ]]; then
+    test -s "$TEST_APK" || { echo "FAIL: instrumentation APK missing"; exit 2; }
+    mkdir "$WORK/witness"
+    unzip -oq "$TEST_APK" 'classes*.dex' -d "$WORK/witness"
+    witness=("$WORK/witness"/classes*.dex)
+    (("${#witness[@]}" > 0)) || { echo "FAIL: instrumentation APK contains no DEX"; exit 2; }
+    for d in "${witness[@]}"; do "$DEXDUMP" -d "$d"; done |
+        "$PY" "$(dirname "${BASH_SOURCE[0]}")/instrumentation_calls.py" >> "$BOUNDARIES"
+fi
 INVENTORY="$WORK/jni_inventory.tsv"
 "$PY" "$(dirname "${BASH_SOURCE[0]}")/jni_inventory.py" > "$INVENTORY" \
     || { echo "FAIL: jni_inventory.py could not attribute every JNI literal (see above)"; exit 1; }
