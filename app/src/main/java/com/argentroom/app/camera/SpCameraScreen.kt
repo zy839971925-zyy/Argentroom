@@ -1153,7 +1153,12 @@ private fun SpCameraContent(
     // Camera2 for a conflicting report, invalid size or failed negotiation.
     val pinned=selectedHardware?.takeIf { it.physicalId!=null && !it.front }
     val actualSize=imageCapture?.resolutionInfo?.resolution
-    val wrongSize=pinned!=null && conflictsWithPhysicalSizes(actualSize,pinned.jpegSizes,pinned.jpegStreamMapReadable)
+    val primaryFormat=imageCapture?.outputFormat
+    val primarySize=remember(pinned,primaryFormat,actualSize) {
+        pinned?.let { pinnedStillSize(primaryFormat,actualSize,it.rawSizes,it.rawStreamMapReadable,
+            it.jpegSizes,it.jpegStreamMapReadable) } ?: PinnedStillSize.UNKNOWN
+    }
+    val wrongSize=primarySize.blocksShutter
     val mismatch=selectedPhysicalProof==PhysicalLensProof.CONTRADICTED || wrongSize
     var fallbackPrompt by remember(menuLens,imageCapture,opticExhausted){mutableStateOf(false)}
     var fallbackDismissed by remember(menuLens,imageCapture,opticExhausted){mutableStateOf(false)}
@@ -1168,13 +1173,13 @@ private fun SpCameraContent(
     }
     val checkOptic = manualLens != null && pinned != null && ordinarySession &&
         manualOpticNeedsRecovery(selectedPhysicalProof, wrongSize, opticExhausted, delayedPreview)
-    LaunchedEffect(imageCapture,streaming,resumed,selectedPhysicalProof,opticalState?.physicalId,opticExhausted){
+    LaunchedEffect(imageCapture,streaming,resumed,selectedPhysicalProof,opticalState?.physicalId,opticExhausted,primarySize){
         if(!resumed || (!streaming&&!opticExhausted))return@LaunchedEffect
         delay(320)
         val seen=actualOpticsWitness()?.observation
         Diag.i("optic observed generation=${nativePreviewEpoch.get()} wanted=${diagnosticOpticId(selectedHardware?.physicalId)} "+
             "reported=${diagnosticOpticId(seen?.physicalId)} receipt=${diagnosticOpticId(seen?.physicalOutputResultId)} "+
-            "focalMm=${seen?.focalMm} proof=${physicalLensProof(selectedHardware,seen)} jpegMapComplete=${pinned?.jpegStreamMapReadable} wrongSize=$wrongSize exhausted=$opticExhausted")
+            "focalMm=${seen?.focalMm} proof=${physicalLensProof(selectedHardware,seen)} primaryFormat=$primaryFormat primarySize=$actualSize sizeEvidence=$primarySize wrongSize=$wrongSize exhausted=$opticExhausted")
     }
     LaunchedEffect(checkOptic,adjustable,resumed,imageCapture,opticExhausted,fallbackDismissed){
         if(checkOptic && adjustable && resumed && !fallbackDismissed){

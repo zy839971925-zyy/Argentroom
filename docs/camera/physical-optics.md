@@ -18,6 +18,8 @@
 
 RAW 和同快门 JPEG 可以有不同的宽高比。比如 4:3 的感光器可以输出 16:9 的 JPEG：核对时对齐相同视场的中心区域，但不把 JPEG 的比例写进 RAW 原片或编辑配方。如果无法核实，在本次拍摄会话中打开保留下来的原片时，会说明“未额外裁切”，可以自己调整。如果应用中断后只剩原片和快门记录，重新打开也不会仅按尺寸或焦距恢复未经证实的数码裁切；已保存的编辑配方不会被覆盖。参见 [Android Camera2 的输出画幅与变焦规则](https://source.android.com/docs/core/camera/camera3_crop_reprocess)。
 
+**双格式的分辨率。** CameraX 的 RAW+JPEG 绑定以 RAW 为主数据流，JPEG 是另一条输出。它们可以有不同的宽高；例如 4048×3044 的 RAW 不必出现在 4032×3024 的 JPEG 尺寸表中。取景器不会据此禁用已绑定的 RAW 快门。若主流尺寸与传感器公开的 RAW 表不一致，诊断中单独标记，显影仍核对这一张实际 DNG，不把规格表当作成片证明。参见 [AndroidX 的双格式定义](https://android.googlesource.com/platform/frameworks/support/+/9a568e4f1c341ae27207b3c50067c83b76f6b585/camera/camera-core/src/main/java/androidx/camera/core/impl/ImageInputConfig.java)。
+
 开发者参考：[Android 多摄像头流配置与 RAW 约束](https://source.android.com/docs/core/camera/multi-camera#stream-configuration-map)。逻辑流和指定的物理输出不能混为一谈；某个厂商机型是否可用仍需以实机为准。
 
 **相关开源实现。** [Android 相机示例](https://github.com/android/camera-samples)适合查 Camera2 拍摄与图像回调；[OpenCineCam](https://github.com/LibreStatic/opencinecam)清楚区分锁定物理镜头和在该镜头上数码变焦；[FILCamera](https://github.com/c52e/filcamera)区分可重显影的 DNG、实时胶片预览和最终处理。Argentroom 不把相机菜单当作传感器收据，也不因缺失可选元数据禁用普通快门。胶片工作台可对照 [SpektraLens](https://github.com/qing1989/SpektraLens) 的公开版本；这里不推断商业产品未公开的实现。这些参考不是额外运行依赖。
