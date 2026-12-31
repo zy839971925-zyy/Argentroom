@@ -53,6 +53,47 @@ class RenderPayloadCacheTest {
         return SimResult.fromExternalBuffer(buffer, width, height, ColorSpace.SRGB) { }
     }
 
+    @Test fun sameLengthCorruptionReleasesRgbAndCannotBecomeAHit() {
+        val store = cache()
+        result(512, 480) { (it % 81) * .017f }.use { assertTrue(store.put("x", it)) }
+        val bin = File(root, "payload.bin")
+        java.io.RandomAccessFile(bin, "rw").use { f ->
+            val at = f.length() / 2; f.seek(at); val b = f.read(); f.seek(at); f.write(b xor 0x40)
+        }
+        assertTrue(store.holds("x")) // Cheap probe is deliberately not a full RGB scan.
+        val beforeA = allocations; val beforeR = releases
+        assertNull(store.get("x"))
+        assertEquals(beforeA + 1, allocations); assertEquals(beforeR + 1, releases)
+        assertTrue(!store.holds("x"))
+    }
+
+    @Test fun sameLengthHdrSceneCorruptionDoesNotPoisonTheUsableRgb() {
+        val store = cache()
+        val tap = SceneLuma(191, 97, FloatArray(191 * 97) { it * .125f })
+        result(7, 9) { it * .25f }.use { assertTrue(store.put("x", it, tap)) }
+        org.junit.Assert.assertArrayEquals(tap.y, requireNotNull(store.getScene("x")).y, 0f)
+        val bin = File(root, "scene.bin")
+        val bytes = bin.readBytes(); bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte(); bin.writeBytes(bytes)
+        assertNull(store.getScene("x"))
+        assertNotNull(store.get("x")?.use { it.width })
+    }
+
+    @Test fun legacyAndModernChecksumMatchForHeapSliceAndDirectSegments() {
+        val bytes = ByteArray(132_877) { ((it * 71) xor (it ushr 7)).toByte() }
+        val expected = java.util.zip.CRC32().apply { update(bytes, 13, bytes.size - 31) }.value
+        for (modern in listOf(true, false)) for (direct in listOf(true, false)) {
+            val crc = PayloadIntegrity(modern)
+            val buf = if (direct) ByteBuffer.allocateDirect(bytes.size) else ByteBuffer.allocate(bytes.size)
+            buf.put(bytes); buf.position(13); buf.limit(bytes.size - 18)
+            val window=buf.slice()
+            for (end in listOf(173, 100_000, window.capacity())) {
+                val part = window.duplicate().apply { limit(end) }
+                crc.add(part); window.position(end)
+            }
+            assertEquals(expected, crc.value)
+        }
+    }
+
     @Test fun idleReadinessMatchesExportWithoutLoadingAnyPixels() {
         val bins = File(root, "payload.bin")
         val meta = File(root, "payload.json")

@@ -71,6 +71,8 @@ class StudioProofTableUiTest {
         val ids=(1..8).map(Int::toString)
         val slots=proofPlates(ids.associateWith { it },ContactFrames((ids+"foreign").associateWith { bitmap }))
         assertEquals(ids.take(4),slots.map { it.id })
+        val filtered = proofPlates(linkedMapOf("5" to "Five","3" to "Three"), ContactFrames(ids.associateWith { bitmap }))
+        assertEquals(listOf("5","3"), filtered.map { it.id }) // screen order, not warm offscreen LRU order
         val first=ProofGuestSession.open(slots.map { ProofGuestSession.Plate(it.id,it.label,byteArrayOf(1)) },"",true,false)
         val second=ProofGuestSession.open(first.plates,"",false,true)
         ProofGuestSession.close(first.token)
