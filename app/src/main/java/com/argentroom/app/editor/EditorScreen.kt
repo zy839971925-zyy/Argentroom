@@ -466,6 +466,9 @@ internal fun EditorScreen(
         }
     }
     val snackbarHost = screen.snackbarHost
+    RetainedCameraCropNotice(ctx, sourceUri) {
+        snackbarHost.showSnackbar(ctx.getString(R.string.capture_rejected_geometry), duration = SnackbarDuration.Long)
+    }
     val recipeRepo = remember(ctx) { ctx.appContainer.recipes }
     val recipeKey = remember(sourceUri) { Recipes.keyFor(sourceUri) }
     val containsRetiredMasks = state.localAdjustments.any { it.mask.hasSemantic }
@@ -1168,14 +1171,17 @@ internal fun EditorScreen(
         ?:com.argentroom.app.render.JpegHdrInputEvidence.UNKNOWN
     val liveJpegHdrEvidence by rememberUpdatedState(currentJpegHdrEvidence)
     fun toolShown(c: Category) = c != Category.RAW_CLEANUP || isRawSource
-    fun chooseEditorMeter(method: String?) = chooseEditorExposureMeter(
-        method, ctx, scope, dispatchers, screen, session, toolVm,
-        engine = { engineState.value }, previewRevision = previewRevision,
-        onLocked = { ev ->
-            status = ctx.getString(R.string.meter_locked_ev, ev)
-            previewTick++
-        },
-    )
+    // Both the wide tools and the session-stable phone workbench must meter the displayed revision.
+    val chooseEditorMeter = rememberEditorMeterDispatch { method ->
+        chooseEditorExposureMeter(
+            method, ctx, scope, dispatchers, screen, session, toolVm,
+            engine = { engineState.value }, previewRevision = previewRevision,
+            onLocked = { ev ->
+                status = ctx.getString(R.string.meter_locked_ev, ev)
+                previewTick++
+            },
+        )
+    }
     // One tool's controls, shared by every branch so the per-tool `when` below
     // is not duplicated.
     val toolContent: @Composable ColumnScope.(Category) -> Unit = { tool ->
@@ -1207,7 +1213,7 @@ internal fun EditorScreen(
             printGroups = printGroups,
             onOpenFilmCurves = onOpenFilmCurves,
             onOpenPrintCurves = onOpenPrintCurves,
-            onMeteringMethod=::chooseEditorMeter,
+            onMeteringMethod=chooseEditorMeter,
             stockPreviewHost = ::stockPreviewHost,
             presetPreviewHost = { presetPreviewHost(presetPreviewVm) },
             checkpointEditorSession = ::checkpointEditorSession,
@@ -1408,38 +1414,17 @@ internal fun EditorScreen(
         if (paper) onOpenPrintCurves(curve.asset, curve.title)
         else onOpenFilmCurves(curve.asset, curve.title)
     }
-    val spHost = remember(session) { object : com.argentroom.app.silverphase.SpEditorHost, com.argentroom.app.silverphase.SpMaterialOpener {
+    val spHost = remember(session) { object : EditorStageHost(
+        session.params, { spPrintIdsNow },
+        { id -> com.argentroom.app.silverphase.SpCatalog.stock(ctx, id)?.isPositive == true },
+    ) {
         override val latitude: com.argentroom.app.silverphase.SpLatitudeUi get() = spLatitudeUi
         override val showProfile: (Boolean) -> Unit get() = profileAction
         override fun retryLatitude() { spLatitudeRetry++ }
-        override val state: ParamsState get() = session.params
         override val isRaw: Boolean get() = sourceKind == SourceKind.RAW
         override val jpegHdrEvidence:com.argentroom.app.render.JpegHdrInputEvidence get()=liveJpegHdrEvidence
         override val imageAspect: Float get() = preview?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1.5f
         override val enabled: Boolean get() = engine != null && spRenderAllowed && !spExportInFlight
-        override val filmId: String get() = session.params.filmProfile
-        override val printId: String get() = session.params.printProfile
-        override val scanFilm: Boolean get() = session.params.scanFilm
-        // Silverphase Digital Intermediate: scan_film wins (ProcessContract.wire), and a
-        // positive film has no negative to reverse, so it is not offered there.
-        override val digitalIntermediate: Boolean
-            get() = session.params.digitalIntermediate && !session.params.scanFilm && digitalIntermediateAvailable
-        override val digitalIntermediateAvailable: Boolean
-            get() = com.argentroom.app.silverphase.SpCatalog.stock(ctx, session.params.filmProfile)?.isPositive != true
-        override fun setDigitalIntermediate() {
-            if (!digitalIntermediateAvailable) return
-            val s = session.params
-            s.scanFilm = false
-            s.digitalIntermediate = true
-        }
-        override fun clearDigitalIntermediate() { session.params.digitalIntermediate = false }
-        override fun setDigitalIntermediateBlueCompensation(on: Boolean) {
-            session.params.digitalIntermediateBlueCompensation = on
-        }
-        override fun setAntihalationMode(mode: String) {
-            session.params.antihalationMode = if (mode in com.argentroom.engine.ANTIHALATION_MODES) mode else "profile"
-        }
-        override fun setExtendedDynamicRange(on: Boolean) { session.params.extendedDynamicRange = on }
         override fun setMeteringMethod(method:String?){chooseEditorMeter(method)}
         override fun interaction(active: Boolean) {
             if (active) spSliderInteraction.onChange(null) else spSliderInteraction.onFinished()
@@ -1448,13 +1433,6 @@ internal fun EditorScreen(
         override fun materialOrigin(paper: Boolean, origin: com.argentroom.app.silverphase.SpOrigin) {
             spMaterialOrigins[if (paper) 1 else 0] = origin
         }
-        override fun setFilm(stock: com.argentroom.app.silverphase.SpStock) =
-            selectEditorFilm(session.params, stock, spPrintIdsNow) { id ->
-                com.argentroom.app.silverphase.SpCatalog.stock(ctx, id)?.isPositive == true
-            }
-
-        override fun setPaper(stock: com.argentroom.app.silverphase.SpStock?) =
-            selectEditorPaper(session.params, stock)
         @Composable override fun ColumnScope.cropControls() { spCropUi(this) }
     } }
     val currentPaperBaseline by rememberUpdatedState(cameraFrameBaseline)

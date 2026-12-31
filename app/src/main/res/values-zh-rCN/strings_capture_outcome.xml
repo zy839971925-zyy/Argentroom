@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_rejected_geometry">RAW 取景或焦距未获验证 · 保留原片，未显影 JPEG</string>
+    <string name="capture_rejected_geometry">RAW 原片已保存。取景待确认，未额外裁切，也未用 JPEG 替代。可在编辑器手动裁切。</string>
     <string name="capture_rejected_memory">RAW 解码内存不足或超限 · 保留原片，未显影 JPEG</string>
     <string name="capture_rejected_decoder">RAW 解码未完成 · 保留原片，未显影 JPEG</string>
     <string name="capture_requested_title">拍摄请求记录</string>

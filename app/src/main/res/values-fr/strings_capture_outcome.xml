@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_rejected_geometry">Cadrage ou focale RAW non vérifié · original conservé, aucun JPEG développé</string>
+    <string name="capture_rejected_geometry">RAW conservé. Cadrage non confirmé : aucun recadrage ni remplacement par un JPEG. Recadrez l’original si besoin.</string>
     <string name="capture_rejected_memory">Mémoire RAW insuffisante ou limite atteinte · original conservé, aucun JPEG développé</string>
     <string name="capture_rejected_decoder">Décodage RAW inachevé · original conservé, aucun JPEG développé</string>
     <string name="capture_requested_title">Demande de prise de vue enregistrée</string>

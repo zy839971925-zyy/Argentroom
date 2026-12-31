@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_rejected_geometry">Enquadramento ou distância focal RAW sem confirmação · original preservado, sem revelar JPEG</string>
+    <string name="capture_rejected_geometry">RAW salvo. Enquadramento não confirmado: sem recorte adicional nem substituição por JPEG. Você pode recortar o original.</string>
     <string name="capture_rejected_memory">Limite ou falta de memória na decodificação RAW · original preservado, sem revelar JPEG</string>
     <string name="capture_rejected_decoder">Decodificação RAW incompleta · original preservado, sem revelar JPEG</string>
     <string name="capture_requested_title">Solicitação de captura registrada</string>

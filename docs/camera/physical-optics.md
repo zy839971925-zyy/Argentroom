@@ -16,4 +16,8 @@
 
 **高倍率 RAW。** 例如取景是 10×、而本次物理镜头是 2×，所需数码裁切是约 5×，而非再裁 10×。如果逻辑相机给了真实 RAW 流，却没有报告实际用了哪枚镜头，仍可按快门。显影时以同一次曝光的 DNG 和 JPEG 核对裁切构图；证据不足（例如纯色墙）则保留 DNG 供编辑，而不输出错裁照片、不偷偷改用 JPEG，也不补拍。单个焦距、菜单倍率、JPEG 尺寸均不等于物理镜头已切换。
 
+RAW 和同快门 JPEG 可以有不同的宽高比。比如 4:3 的感光器可以输出 16:9 的 JPEG：核对时对齐相同视场的中心区域，但不把 JPEG 的比例写进 RAW 原片或编辑配方。如果无法核实，在本次拍摄会话中打开保留下来的原片时，会说明“未额外裁切”，可以自己调整。参见 [Android Camera2 的输出画幅与变焦规则](https://source.android.com/docs/core/camera/camera3_crop_reprocess)。
+
 开发者参考：[Android 多摄像头流配置与 RAW 约束](https://source.android.com/docs/core/camera/multi-camera#stream-configuration-map)。逻辑流和指定的物理输出不能混为一谈；某个厂商机型是否可用仍需以实机为准。
+
+**相关开源实现。** [Android 相机示例](https://github.com/android/camera-samples)适合查 Camera2 拍摄与图像回调；[OpenCineCam](https://github.com/LibreStatic/opencinecam)清楚区分锁定物理镜头和在该镜头上数码变焦；[FILCamera](https://github.com/c52e/filcamera)区分可重显影的 DNG、实时胶片预览和最终处理。Argentroom 不把相机菜单当作传感器收据，也不因缺失可选元数据禁用普通快门。胶片工作台可对照 [SpektraLens](https://github.com/qing1989/SpektraLens) 的公开版本；这里不推断商业产品未公开的实现。这些参考不是额外运行依赖。

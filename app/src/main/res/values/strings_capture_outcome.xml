@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_rejected_geometry">RAW framing or focal evidence did not match · original kept, no JPEG developed</string>
+    <string name="capture_rejected_geometry">RAW saved. Framing unconfirmed; no extra crop or JPEG substitute. You can crop the original manually.</string>
     <string name="capture_rejected_memory">RAW decode ran out of memory or was refused · original kept, no JPEG developed</string>
     <string name="capture_rejected_decoder">RAW decode did not complete · original kept, no JPEG developed</string>
     <string name="capture_requested_title">Recorded capture request</string>

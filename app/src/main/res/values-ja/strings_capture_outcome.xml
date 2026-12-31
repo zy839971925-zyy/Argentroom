@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_rejected_geometry">RAW の画角または焦点距離を確認できません · 原本を保持し、JPEG は現像していません</string>
+    <string name="capture_rejected_geometry">RAW 原本を保存しました。画角を確認できないため追加の切り抜きや JPEG への置き換えはしていません。原本は手動で切り抜けます。</string>
     <string name="capture_rejected_memory">RAW デコードのメモリ不足または制限超過 · 原本を保持し、JPEG は現像していません</string>
     <string name="capture_rejected_decoder">RAW デコード未完了 · 原本を保持し、JPEG は現像していません</string>
     <string name="capture_requested_title">記録された撮影リクエスト</string>

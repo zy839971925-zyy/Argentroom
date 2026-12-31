@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="capture_rejected_geometry">RAW-Bildausschnitt oder Brennweite nicht bestätigt · Original behalten, kein JPEG entwickelt</string>
+    <string name="capture_rejected_geometry">RAW gespeichert. Ausschnitt unbestätigt: kein weiterer Zuschnitt, kein JPEG-Ersatz. Das Original lässt sich manuell zuschneiden.</string>
     <string name="capture_rejected_memory">RAW-Dekodierung: Speicherlimit erreicht · Original behalten, kein JPEG entwickelt</string>
     <string name="capture_rejected_decoder">RAW-Dekodierung nicht abgeschlossen · Original behalten, kein JPEG entwickelt</string>
     <string name="capture_requested_title">Aufgezeichnete Aufnahmeanforderung</string>
