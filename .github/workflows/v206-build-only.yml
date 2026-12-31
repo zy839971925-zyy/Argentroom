@@ -15,7 +15,7 @@ env:
   VERSION: v2.0.6
   VERSION_CODE: "55"
   PUBLISH: "false"
-  REVIEWED_TREE: 8b65184ffe55992f36a064a9406eb12b252e0370
+  REVIEWED_TREE: dc54ef82f9b19bb9a81e0812d2f3388a01d6afea
 jobs:
   build:
     if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/main'
@@ -42,8 +42,8 @@ jobs:
         run: |
           set -euo pipefail
           # Bind the tested parent, its exact tree and the immutable withdrawn tag.
-          test "$(git rev-parse HEAD^)" = "4b570b74518210787dbbbf8de5f4a32449340e81"
-          test "$(git rev-parse 'HEAD^^{tree}')" = "8b65184ffe55992f36a064a9406eb12b252e0370"
+          test "$(git rev-parse HEAD^)" = "b6475b556d1e1c5d9e931c5bdac2a32379e48370"
+          test "$(git rev-parse 'HEAD^^{tree}')" = "3a05174d3730d103b248ebd1a807804f1bc51351"
           test "$(git rev-parse 'refs/tags/v2.0.0^{commit}')" = "747b28a996d96aaf09a51c7028d477c580af0432"
           git show 'refs/tags/v2.0.0:app/build.gradle.kts' > "$RUNNER_TEMP/withdrawn-v200.gradle.kts"
           grep -Eq '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*49[[:space:]]*$' "$RUNNER_TEMP/withdrawn-v200.gradle.kts"
