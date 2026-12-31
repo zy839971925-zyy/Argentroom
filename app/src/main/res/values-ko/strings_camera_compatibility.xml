@@ -27,5 +27,5 @@
     <string name="camera_compat_try_jpeg">다음 사진에서 JPEG 시도</string>
     <string name="camera_compat_retry_raw">선호 RAW 다시 시도</string>
     <string name="camera_back_to_camera">카메라로 돌아가기</string>
-    <string name="camera_inspect_higher_readout">크롭 후 약 %1$s MP · 고해상도 RAW 보기</string>
+    <string name="camera_inspect_higher_readout">크롭 후 약 %1$s · 고해상도 RAW 보기</string>
 </resources>

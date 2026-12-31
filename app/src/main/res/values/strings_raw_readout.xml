@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="camera_raw_candidate_pre_crop">Candidate %1$.1f MP before crop</string>
-    <string name="camera_print_candidate_pixels">Est. ≤%1$.1f MP</string>
+    <string name="camera_raw_candidate_pre_crop">Candidate %1$s before crop</string>
+    <string name="camera_print_candidate_pixels">Est. ≤%1$s</string>
     <string name="camera_raw_candidate_dimensions">Advertised native RAW stream · %1$d × %2$d (before crop)</string>
     <string name="camera_raw_candidate_crop_pending">Actual photo size waits for the confirmed RAW crop</string>
     <string name="camera_max_off_route">Main-sensor maximum readout requires the observed main optic on Auto or its direct camera. It is not a mode of the current lens.</string>
     <string name="camera_front_jpeg_only">The front camera uses JPEG. Your back-camera RAW preference is kept.</string>
+    <string name="camera_pixel_count_unit">%1$s px</string>
+    <string name="camera_megapixel_count_unit">%1$s MP</string>
 </resources>

@@ -27,5 +27,5 @@
     <string name="camera_compat_try_jpeg">Nächste Aufnahme als JPEG</string>
     <string name="camera_compat_retry_raw">Bevorzugtes RAW erneut versuchen</string>
     <string name="camera_back_to_camera">Zurück zur Kamera</string>
-    <string name="camera_inspect_higher_readout">Nach Zuschnitt ≈ %1$s MP · Hochauflösendes RAW ansehen</string>
+    <string name="camera_inspect_higher_readout">Nach Zuschnitt ≈ %1$s · Hochauflösendes RAW ansehen</string>
 </resources>

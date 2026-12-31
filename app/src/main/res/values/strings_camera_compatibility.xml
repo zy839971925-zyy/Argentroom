@@ -47,5 +47,5 @@
     <string name="camera_optic_live">Preview: %1$s</string>
     <string name="camera_optic_active">Active (HAL): %1$s</string>
     <string name="camera_optic_ticket">Shot diagnostic code</string>
-    <string name="camera_inspect_higher_readout">After crop ≈ %1$s MP · Explore high-res RAW</string>
+    <string name="camera_inspect_higher_readout">After crop ≈ %1$s · Explore high-res RAW</string>
 </resources>

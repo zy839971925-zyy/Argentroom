@@ -1569,16 +1569,13 @@ private fun SpCameraContent(
         val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary||finderNativeOffer!=null,nightRawMode,finderNativeOffer?:rawCandidate,
             sessionPlan.usesRawDevelop,displayedBasis.geometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
         var recentRolls by remember { mutableStateOf(emptyList<String>()) }
-        // An actual failed ordinary dual-output request can be followed by an
-        // explicitly chosen simpler connection, never an automatic second shot.
-        val currentFailure=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.FAILED
-        val rawPairFallback=currentEvent&&drive.serial!=dismissedFailureSerial&&drive.phase==SpDrivePhase.QUEUED&&drive.rawUnavailable
-        val retrySameSession=adjustable&&resumed&&ordinarySession&&
-            (rawPairFallback||currentFailure&&drive.failure.retrySameCameraSession())
-        val tryBasicNext=adjustable&&resumed&&ordinarySession&&rawRequested&&!basicPreview&&currentFailure&&
-            drive.failure.canTryBasicConnection()&&
-            imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
-        val retryPreference=adjustable&&resumed&&ordinarySession&&rawRequested&&basicPreview
+        val recovery = finderRecoveryNotice(
+            drive, currentEvent, dismissedFailureSerial, opticExhausted, mismatch,
+            canReconfigureOrdinary = adjustable && resumed && ordinarySession,
+            wantsRaw = rawRequested, basicPreview = basicPreview,
+            rawAndJpegBound = imageCapture?.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG,
+            developing = developing,
+        )
         val teaching = rememberFinderTeaching(proof?.id, proof?.phase, reviewing, resumed, streaming)
         val acceptedIndex = rememberAcceptedFrameNumber(
             latest?.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.id, drive.phase, drive.shotId,
@@ -1680,38 +1677,26 @@ private fun SpCameraContent(
                 CameraStatus(
                     drive, developing, active, cameraProgress(active), lens?.exposure, exposureEv, draggingEv, teaching.finder,
                     reviewHint = teaching.contact,
-                    failureLabel = when {
-                        opticExhausted -> stringResource(R.string.camera_manual_unavailable)
-                        currentFailure&&!basicPreview -> stringResource(cameraFailureLabel(drive.failure))
-                        rawPairFallback&&developing==0->stringResource(R.string.camera_raw_fallback_print)
-                        else -> null
-                    },
-                    connectionAction = when{
-                        mismatch && !opticExhausted -> R.string.camera_native_optics_failure_details
-                        opticExhausted -> R.string.camera_manual_use_auto
-                        retrySameSession->R.string.camera_session_reopen
-                        tryBasicNext->R.string.camera_compat_try_jpeg
-                        retryPreference->R.string.camera_compat_retry_raw
-                        else->null
-                    },
-                    onConnectionAction = when {
-                        mismatch && !opticExhausted -> ({formatConsent.dismiss();fallbackDismissed=false;fallbackPrompt=true})
-                        opticExhausted -> ({selectHardware(null)})
-                        retrySameSession -> ({
+                    failureLabel = recovery.message?.let { stringResource(it) },
+                    connectionAction = recovery.action?.label,
+                    onConnectionAction = when (recovery.action) {
+                        FinderRecoveryAction.INSPECT_OPTICS -> ({formatConsent.dismiss();fallbackDismissed=false;fallbackPrompt=true})
+                        FinderRecoveryAction.USE_AUTO -> ({selectHardware(null)})
+                        FinderRecoveryAction.REOPEN -> ({
                             if(dismissedFailureSerial!=drive.serial && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value){
                                 // Same selected hardware, compatibility level and RAW preference. This reopens the finder only.
                                 pendingZoomAfterRebind=lens?.confirmedRatio();pendingExposure=lens?.exposure?.ev
                                 dismissedFailureSerial=drive.serial;retry++;studioTouch.select()
                             }
                         })
-                        tryBasicNext -> ({enterBasicFinder();studioTouch.select()})
-                        retryPreference -> ({
+                        FinderRecoveryAction.TRY_JPEG -> ({enterBasicFinder();studioTouch.select()})
+                        FinderRecoveryAction.RETRY_RAW -> ({
                             if(!SpCameraIntake.state.value.busy&&!MaxRawRuntime.busy.value){
                                 pendingZoomAfterRebind=zoom?.zoomRatio;pendingExposure=lens?.exposure?.ev
                                 basicPreviewRequested=false;dismissedFailureSerial=drive.serial;studioTouch.select()
                             }
                         })
-                        else -> null
+                        null -> null
                     },
                     lensControl = {
                         if (separateCameras.isNotEmpty() || android.os.Build.VERSION.SDK_INT>=28) CameraLensDial(
@@ -1741,27 +1726,8 @@ private fun SpCameraContent(
                             currentOptics != null && currentOptics.id == mainHardware?.id && !pinnedPhysicalRaw && prefersRaw && !useFront &&
                             (actualZoom ?: 0f) >= 1f && flashMode == ImageCapture.FLASH_MODE_OFF &&
                             ((lens?.exposure?.index ?: 0) == 0 || opticsObservation?.sensorExposureIndex == lens?.exposure?.index) ->
-                                stringResource(R.string.camera_raw_candidate) + " MAX · " +
-                                stringResource(R.string.camera_print_candidate_pixels,
-                                    estimatedCapturePixelCeiling(maxCatalog?.developExtent(effectiveMaxRaw)?.let { extent ->
-                                        cameraCropPixels(extent.width,extent.height,actualZoom ?: 1f,square)
-                                    } ?: 0L,outputPixels)?.toDouble()?.div(1_000_000) ?: 0.0)
-                        else -> {
-                            val format = when {
-                                currentReadout.nativeRawSource != null -> stringResource(R.string.camera_native_raw_candidate)
-                                rawRequested && nightRawMode -> stringResource(R.string.camera_raw_unavailable)
-                                sessionPlan.reason == "linear_raw_crop" -> stringResource(R.string.camera_raw_candidate) + " · " + stringResource(R.string.camera_linear_crop)
-                                sessionPlan.usesRawDevelop -> stringResource(R.string.camera_raw_candidate)
-                                rawRequested -> stringResource(R.string.camera_compat_jpeg_label)
-                                else -> "JPEG"
-                            }
-                            val source = currentReadout.nativeRawSource
-                            val ceiling = if(source!=null)stringResource(R.string.camera_raw_candidate_pre_crop,
-                                source.pixels.toDouble()/1_000_000) else
-                                estimatedCapturePixelCeiling(currentReadout.estimatedPrintPixels,outputPixels)
-                                    ?.let { stringResource(R.string.camera_print_candidate_pixels,it.toDouble()/1_000_000) }
-                            if(ceiling!=null)"$format  ·  $ceiling" else format
-                        }
+                                finderMaximumCaptureReadout(maxCatalog?.developExtent(effectiveMaxRaw), actualZoom ?: 1f, square, outputPixels)
+                        else -> finderCaptureReadout(currentReadout, sessionPlan, rawRequested, nightRawMode, outputPixels)
                     },
                     onResetSensor = if (adjustable && lens != null && !lens.settingExposure) {
                         { cancelFinderBookmark();lens.setExposure(0) }

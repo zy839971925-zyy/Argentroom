@@ -27,5 +27,5 @@
     <string name="camera_compat_try_jpeg">Probar JPEG en la siguiente foto</string>
     <string name="camera_compat_retry_raw">Reintentar RAW preferido</string>
     <string name="camera_back_to_camera">Volver a la cámara</string>
-    <string name="camera_inspect_higher_readout">Tras el recorte ≈ %1$s MP · Ver RAW de alta resolución</string>
+    <string name="camera_inspect_higher_readout">Tras el recorte ≈ %1$s · Ver RAW de alta resolución</string>
 </resources>
