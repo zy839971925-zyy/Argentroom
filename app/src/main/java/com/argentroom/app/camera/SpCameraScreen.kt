@@ -406,7 +406,8 @@ private fun SpCameraContent(
     var basicPreviewRequested by remember(provider,useFront,prefersRaw,quick,captureSizeRevision){mutableStateOf(false)}
     val basicPreview = basicPreviewRequested&&!nativeRawMode&&!nightRawMode&&!freshRawMode
     var observedMainId by remember(provider, useFront) { mutableStateOf<String?>(null) }
-    val opticalReference=rememberFinderOpticalReference(facingCatalog,observedMainId)
+    var observedUnityFocal by remember(provider, useFront) { mutableStateOf<FinderUnityFocal?>(null) }
+    val opticalReference=rememberFinderOpticalReference(facingCatalog,observedMainId,observedUnityFocal)
     val mainHardware=opticalReference.main
     val opticAnchors=opticalReference.anchors
     val dial = remember(facingCatalog,opticAnchors,basicPreview,lensChoice,captureSizeRevision,prefersRaw,quick) {
@@ -862,13 +863,21 @@ private fun SpCameraContent(
     val finderRange = zoom?.let { finderZoomRange(selectedHardware,it.minZoomRatio,it.maxZoomRatio) }
     // The main optical baseline is known either by unique physical metadata,
     // or by observing the system camera's true 1x at a settled, unpinned view.
-    LaunchedEffect(activeHardware, actualZoom, lens?.zoomConfirmed, selectedHardware) {
+    val needUnityMeasurement = observedMainId == null ||
+        (observedUnityFocal == null && opticalReference.unity?.focalChoicesMm.orEmpty().size > 1)
+    // Keep optional rolling metadata out of effect keys once the one-time baseline is known.
+    LaunchedEffect(if (needUnityMeasurement) opticsObservation else null,
+        activeHardware, actualZoom, lens?.zoomConfirmed, selectedHardware) {
+        if (!needUnityMeasurement) return@LaunchedEffect
         val actual=actualOpticsWitness()?.observation
         val actualHardware=resolveActiveCameraOptics(lensChoices,actual)
-        if (observedMainId == null && selectedHardware == null && actualHardware != null && actualZoom == 1f &&
+        if (selectedHardware == null && actualHardware != null && actualZoom == 1f &&
             lens?.zoomConfirmed == true &&
-            (actual?.zoomRatio?.let { kotlin.math.abs(it - 1f) <= .025f } != false))
-            observedMainId = actualHardware.id
+            (actual?.zoomRatio?.let { kotlin.math.abs(it - 1f) <= .025f } != false)) {
+            if (observedMainId == null) observedMainId = actualHardware.id
+            if (observedMainId == actualHardware.id && observedUnityFocal == null)
+                observedUnityFocal = measuredFinderUnityFocal(actualHardware, actual)
+        }
     }
     val selectedPhysicalProof=physicalLensProof(selectedHardware,opticsObservation)
     // One record after input settles. No per-frame string formatting or I/O.

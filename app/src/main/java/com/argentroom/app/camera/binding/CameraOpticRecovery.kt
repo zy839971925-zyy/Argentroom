@@ -75,16 +75,20 @@ internal fun opticRetry(attempts:List<OpticBindAttempt>,index:Int,failed:OpticBi
  * some other camera. Relative focal length alone is invalid across sensors. */
 internal data class OpticAnchor(val ratio:Float,val route:CameraHardwareLens)
 internal fun opticalModule(l:CameraHardwareLens?)=l?.let { it.front to (it.physicalId?:it.logicalId) }
-internal fun opticalAnchors(default:CameraHardwareLens?,routes:List<CameraHardwareLens>):List<OpticAnchor>{
-    fun field(l:CameraHardwareLens?):Double? {
+internal fun opticalAnchors(default:CameraHardwareLens?,routes:List<CameraHardwareLens>):List<OpticAnchor> =
+    opticalAnchors(default,routes,null)
+
+internal fun opticalAnchors(default:CameraHardwareLens?,routes:List<CameraHardwareLens>,
+    unityFocal:FinderUnityFocal?):List<OpticAnchor>{
+    fun field(l:CameraHardwareLens?,measured:FinderUnityFocal?=null):Double? {
         l?:return null
         // Multiple physical focal lengths are not individually selectable
         // with a CameraX zoom-ratio command. Keep the module in the menu.
-        if(l.focalChoicesMm.distinct().size>1)return null
-        val f=l.actualFocalMm?.takeIf{it.isFinite()&&it>0}?:return null
+        val f=(if(l.focalChoicesMm.distinct().size>1) measured?.takeIf{it.routeId==l.id}?.focalMm
+            else l.actualFocalMm)?.takeIf{it.isFinite()&&it>0}?:return null
         return l.sensorDiagonalMm?.takeIf{it.isFinite()&&it>0}?.let{f/it}
     }
-    val ref=field(default)?:return emptyList()
+    val ref=field(default,unityFocal)?:return emptyList()
     return routes.asSequence().filter{it.front==default?.front}
         .mapNotNull{route ->
             val q=field(route)?.let{it/ref}?.takeIf{it.isFinite()&&it in .01..100.0}?:return@mapNotNull null
