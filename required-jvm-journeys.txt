@@ -1,0 +1,9 @@
+# Offline, non-optional user journeys. Fresh discovery covers *all* pinned classes.
+# One SDK-qualified successful result is enough; [24] is Robolectric, not the method.
+com.argentroom.app.camera.FinderAutoZoomTest#shorterTeleWinsWhenLongerTeleCannotFrameAndMeasuredLimitsSupersedeMetadata
+com.argentroom.app.camera.CameraShutterTimelineTest#absoluteDeadlineSurvivesSlowFramesAndFiresExactlyOnce
+com.argentroom.app.camera.RealCompanionRawFieldTest#fullFieldVsAlreadyCroppedCompanionDeterminesWhetherThePrintCanBeProduced
+com.argentroom.app.FramingTurnTest#undoRedoAndReopeningDoNotTransformSavedCoordinatesAgain
+com.argentroom.app.SettingsDataStoreTest#diskFullIsNeverAcknowledgedAndRetrySurvivesReopening
+com.argentroom.app.RenderPayloadCacheTest#sameLengthCorruptionReleasesRgbAndCannotBecomeAHit
+com.argentroom.app.StudioProofTableUiTest#cancelMeansNoChangeAndOnlyExplicitApplyCommitsOnceAtTwiceType
