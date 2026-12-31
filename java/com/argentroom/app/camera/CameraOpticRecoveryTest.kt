@@ -15,6 +15,22 @@ class CameraOpticRecoveryTest {
     private fun l(parent:String,child:String?,mm:Int=75,front:Boolean=false)=
         CameraHardwareLens("camera:$parent"+(child?.let{"/physical:$it"}?:""),parent,child,front,mm,
             10.9f,emptyList(),emptyList(),null,maxDigitalZoom=8f)
+    @Test fun aLogicalActiveMainWithoutAPhysicalReceiptMustNotInterruptThePinnedTeleShutter() {
+        val tele = l("rear", "tele")
+        // A logical result alone is valid on a physically pinned output. It cannot prove
+        // a wrong lens and must not open a blocking recovery prompt after the grace timer.
+        val logicalOnly = CameraOpticsObservation("wide", 4.3f, 1f, 0, null, "rear")
+        val awaiting = physicalLensProof(tele, logicalOnly)
+        assertEquals(PhysicalLensProof.AWAITING, awaiting)
+        assertFalse(manualOpticNeedsRecovery(awaiting, false, false, false))
+        assertFalse(manualOpticNeedsRecovery(physicalLensProof(tele, null), false, false, false))
+        val contradictory = physicalLensProof(tele, logicalOnly.copy(physicalOutputResultId = "wide"))
+        assertEquals(PhysicalLensProof.CONTRADICTED, contradictory)
+        assertTrue(manualOpticNeedsRecovery(contradictory, false, false, false))
+        assertTrue(manualOpticNeedsRecovery(awaiting, true, false, false))
+        assertTrue(manualOpticNeedsRecovery(awaiting, false, true, false))
+        assertTrue(manualOpticNeedsRecovery(awaiting, false, false, true))
+    }
     @Test fun separateTeleAndMultipleParentsAreOneChoiceWithAllRealRoutes(){
         val main=l("wide",null,23);val sameFocalOther=l("dual","different");val direct=l("tele",null)
         val p=l("first","tele");val other=l("second","tele")

@@ -84,19 +84,26 @@ class CameraPublicLensMenuUiTest {
         compose.runOnIdle{reading=FinderOpticLabel(FinderOpticProof.CONFIRMED,"7",75,11f)}
         compose.onNodeWithText(label(R.string.camera_optic_live,"#7 · ≈75 mm")).assertExists()
     }
-    @Test fun proactiveManualFormatOfferNeverShootsAndRejectionNeverFires() {
+    @Test fun lensSetupIsNonmodalAndOnlyAConfirmedShutterCanExpose() {
         val gate=ManualOpticFormatConsent();val shots=mutableListOf<CameraSaveChoice>()
         compose.setContent { SpektraTheme(dark=true,dynamicColor=false) {
             if(gate.open)ManualOpticFormatDialog({gate.chooseJpeg()?.let{shots+=it}},gate::dismiss)
         } }
-        compose.runOnIdle{gate.onKnownJpeg();assertTrue(!gate.beforeShutter(CameraSaveChoice.ALBUM))}
+        compose.onNodeWithText(label(R.string.camera_manual_format_title)).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(!gate.open)
+            assertEquals(null, gate.chooseJpeg())
+            assertTrue(!gate.beforeShutter(CameraSaveChoice.ALBUM))
+            // A second hardware key or accessibility click cannot replace the pending choice.
+            assertTrue(!gate.beforeShutter(CameraSaveChoice.APP_ONLY))
+        }
         compose.onNodeWithText(label(R.string.camera_manual_format_raw)).performClick()
-        compose.runOnIdle{gate.onKnownJpeg();assertTrue(!gate.open);assertTrue(shots.isEmpty())
+        compose.runOnIdle{assertTrue(!gate.open);assertTrue(shots.isEmpty())
             assertTrue(!gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
         compose.onNodeWithText(label(R.string.camera_manual_format_jpeg)).performClick()
         compose.runOnIdle{assertEquals(listOf(CameraSaveChoice.APP_ONLY),shots);assertEquals(null,gate.chooseJpeg())
             assertTrue(gate.beforeShutter(CameraSaveChoice.APP_ONLY))}
-        val next=ManualOpticFormatConsent();next.onKnownJpeg()
+        val next=ManualOpticFormatConsent(); assertTrue(!next.open)
         assertEquals(null,next.chooseJpeg()) // Selecting JPEG before pressing the shutter never triggers a capture.
     }
 
