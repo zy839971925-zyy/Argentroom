@@ -326,9 +326,9 @@ SOFTWARE.
 
 ### Optional photographic proof table
 
-The default Android APK uses Compose only for this surface. Building the opt-in Flutter
-proof desk adds [Flutter](https://github.com/flutter/flutter) (BSD-3-Clause and its
-bundled notices) and [PrismUI](https://github.com/chen08209/prism_ui/tree/9e728349ffc6c33b910be5fe602f8060d8cdc590)
+The native proof surface remains Compose. The optional animated proof tab in the official
+Android package uses [Flutter 3.50.4](https://github.com/flutter/flutter/tree/fd84ba6db81a704a5cc59ea539c3ecc244c930b3)
+(BSD-3-Clause and its bundled notices), Material UI 1.14.0 (BSD-3-Clause) and [PrismUI](https://github.com/chen08209/prism_ui/tree/9e728349ffc6c33b910be5fe602f8060d8cdc590)
 (GPL-3.0; additionally Apache/MIT/BSD components identified in the upstream NOTICE).
-The optional Android package includes those PrismUI notices and the Flutter-generated notices.
+The proof-enabled Android package includes those PrismUI notices and the complete Flutter-generated dependency notices. Native-only developer builds keep Compose without the guest.
 See [the module](lab/proof_table/README.md) for build inputs and scope.

@@ -6,7 +6,9 @@
 | Independently qualify a revision (JVM, native, Vulkan, emulator) | `ci.yml` |
 | Investigate camera behavior on an emulator | `camera-reliability-evidence.yml` (host evidence), then `v2-camera-avd-smoke.yml` (emulated hardware only) |
 | Validate an Apple / OpenHarmony preview | `unified-apple-native.yml` / `unified-openharmony-native.yml` |
-| Prepare and sign a stable APK | The active, version-bound release workflow. For the 2.0.5 line: `v205-build-only.yml`. Protected signing, retained artifact identity and checks must still pass. `release.yml` is the full qualification pipeline. |
+| Prepare and sign a stable APK | The active, version-bound release workflow. For the 2.0.6 line: `v206-build-only.yml`. Protected signing, retained artifact identity and checks must still pass. `release.yml` is the full qualification pipeline. |
+
+For normal main pushes, the ordinary Build checks Actions for a matching official **push on the exact same commit** before producing a test APK. Commit titles do not control this decision. PR and manual builds are unchanged; if no owner can be verified, the normal build runs. This check has no signing or publication permission.
 
 Completed one-off Android branch proofs and past version-specific signing buttons are **not current release entry points**. Their exact workflow definitions remain readable at [the 2.0.4 source snapshot](https://github.com/zy839971925-zyy/Argentroom/tree/e451baf7e88228addf429b8f8475431132105d35/.github/workflows). For example, use `git show e451baf7:.github/workflows/v203-build-only.yml` to inspect how an earlier release was built. The cleanup does not change a previous artifact, tag or test receipt.
 

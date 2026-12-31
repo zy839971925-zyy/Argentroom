@@ -199,6 +199,8 @@ internal fun BoxScope.CameraFinder(
             noLens -> SpCameraNotice(
                 title = stringResource(R.string.spcam_title),
                 body = stringResource(R.string.spcam_unavailable),
+                action = stringResource(R.string.spcam_retry),
+                onAction = onRetry,
             )
             issue -> SpCameraNotice(
                 title = stringResource(R.string.spcam_title),

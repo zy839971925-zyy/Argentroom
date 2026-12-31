@@ -3,4 +3,5 @@
     <string name="proof_table">試片臺</string>
     <string name="proof_table_screen_proofs">同一張照片的螢幕小樣，並非全解析度成片</string>
     <string name="proof_table_use">使用此款底片</string>
+    <string name="proof_table_motion">動態試片</string>
 </resources>

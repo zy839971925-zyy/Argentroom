@@ -14,12 +14,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ownership:
+    name: Check whether the official workflow owns this main commit
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      official: ${{ steps.owner.outputs.official }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Identify an already-created official run, not a commit title
+        id: owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/main_build_owner.py
+
   assemble:
     name: Assemble (arm64-v8a, optimized)
-    # This exact, separately verified V2 publication commit runs the official
-    # release assembly once. Keep ordinary main pushes/PRs/manual builds unchanged.
-    if: >-
-      github.event_name != 'push' || github.ref != 'refs/heads/main' || (github.event.head_commit.message != 'Release v2.0.0: verified single official ARM64 build' && github.event.head_commit.message != 'Release v2.0.1: verified single official ARM64 build' && github.event.head_commit.message != 'Release v2.0.2: verified single official ARM64 build' && github.event.head_commit.message != 'Release v2.0.3: verified single official ARM64 build' && github.event.head_commit.message != 'Release v2.0.4: verified single official ARM64 build' && github.event.head_commit.message != 'Release v2.0.5: verified single official ARM64 build')
+    needs: ownership
+    # !cancelled() also permits a skipped routing job for PR/manual runs.
+    if: ${{ !cancelled() && needs.ownership.outputs.official != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:

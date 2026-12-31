@@ -38,6 +38,7 @@ internal fun proofPlates(labels: Map<String, String>, frames: ContactFrames): Li
     }.take(4).toList()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StudioProofTableEntry(
     plates: List<ProofPlate>, generation: Any?, current: String, enabled: Boolean,
@@ -53,15 +54,23 @@ internal fun StudioProofTableEntry(
         commit = { id -> if (enabled && valid() && id != current) currentApply(id) },
         fallback = { mounted = it },
     )
-    TextButton(
-        modifier = Modifier.testTag("proof-table.open"),
-        enabled = enabled && generation != null && plates.size >= 2,
-        onClick = {
-            if (valid() && plates.size >= 2) {
-                if (guest != null) guest(plates) else mounted = plates.toList()
-            }
-        },
-    ) { Text(stringResource(R.string.proof_table)) }
+    val available = enabled && generation != null && plates.size >= 2
+    // Native proofing remains one tap away; the animated surface is a separate
+    // deliberate opt-in, with no prewarmed engine or changed rendering pipeline.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(
+            modifier = Modifier.testTag("proof-table.open"),
+            enabled = available,
+            onClick = { if (valid() && plates.size >= 2) mounted = plates.toList() },
+        ) { Text(stringResource(R.string.proof_table)) }
+        if (guest != null) {
+            TextButton(
+                modifier = Modifier.testTag("proof-table.motion"),
+                enabled = available,
+                onClick = { if (valid()) guest(plates) },
+            ) { Text(stringResource(R.string.proof_table_motion)) }
+        }
+    }
     val shown = mounted ?: return
     StudioProofTableDialog(
         shown, current, enabled = enabled, onCancel = { mounted = null },

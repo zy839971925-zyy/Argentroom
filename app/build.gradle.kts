@@ -25,6 +25,9 @@ val hasReleaseKeystore = keystorePropsFile.exists() &&
     keystoreProps.getProperty("storeFile") != null
 
 val proofAar = providers.gradleProperty("spk.proofAar").orNull
+if (proofAar != null) {
+    dependencyLocking { lockFile.set(layout.projectDirectory.file("proof-android.lockfile")) }
+}
 android {
     if (proofAar != null) {
         sourceSets.getByName("main").kotlin.srcDir("src/prismProof/java")
@@ -77,8 +80,8 @@ android {
         applicationId = "com.argentroom.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 54
-        versionName = "2.0.5"
+        versionCode = 55
+        versionName = "2.0.6"
         testInstrumentationRunner = "com.argentroom.app.ReleaseCandidateSmokeInstrumentation"
         ndk { abiFilters += ((project.findProperty("spk.abis") as String?)?.split(",")?.map { it.trim() } ?: listOf("arm64-v8a")) }
     }

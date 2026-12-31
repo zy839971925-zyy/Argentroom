@@ -3,4 +3,5 @@
     <string name="proof_table">試し焼き台</string>
     <string name="proof_table_screen_proofs">同じ編集の画面用プレビューです。原寸のプリントではありません</string>
     <string name="proof_table_use">このフィルムを使う</string>
+    <string name="proof_table_motion">動く試し焼き</string>
 </resources>

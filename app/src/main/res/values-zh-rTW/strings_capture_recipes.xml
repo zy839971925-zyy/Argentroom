@@ -6,7 +6,7 @@
     <string name="camera_output_setup_name">組合名稱</string>
     <string name="camera_output_save_named">儲存命名組合</string>
     <string name="camera_output_replace_named">取代已儲存組合</string>
-    <string name="camera_output_reported_ceiling">預計上限 %1$s MP*</string>
+    <string name="camera_output_reported_ceiling">預計上限 %1$s*</string>
     <string name="camera_output_ceiling_unknown">等待可用的拍攝串流</string>
     <string name="camera_output_receipt_note">*估算畫面像素，不含片邊；實際拍攝和裁切決定尺寸。框形為示意。</string>
     <string name="camera_roll_search_title">尋找膠片</string>

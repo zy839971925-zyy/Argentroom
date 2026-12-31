@@ -173,7 +173,7 @@ def _scan_lockfile_paths(repo_root: pathlib.Path) -> set[str]:
     return actual
 
 
-def _validate_lockfile_inventory(repo_root: pathlib.Path) -> list[pathlib.Path]:
+def _validate_lockfile_inventory(repo_root: pathlib.Path, proof_table: bool = False) -> list[pathlib.Path]:
     expected = set(EXPECTED_LOCKFILES)
     actual = _scan_lockfile_paths(repo_root)
     if actual != expected:
@@ -187,7 +187,11 @@ def _validate_lockfile_inventory(repo_root: pathlib.Path) -> list[pathlib.Path]:
         raise SpdxGenerationError("lockfile inventory mismatch: " + "; ".join(details))
 
     paths: list[pathlib.Path] = []
-    for relative in EXPECTED_LOCKFILES:
+    selected = list(EXPECTED_LOCKFILES)
+    if proof_table:
+        selected[selected.index("app/gradle.lockfile")] = "app/proof-android.lockfile"
+        selected.append("lab/proof_table/host/proof-android.lockfile")
+    for relative in selected:
         path = repo_root / pathlib.PurePosixPath(relative)
         _require_regular_file(path, f"lockfile {relative}")
         paths.append(path)
@@ -905,19 +909,34 @@ def generate_document(
     source_date_epoch: str,
     libraw_spdx: pathlib.Path,
     runtime_report: pathlib.Path,
+    proof_table: bool = False,
 ) -> dict[str, object]:
     repo_root = repo_root.resolve()
     if repo_root.is_symlink() or not repo_root.is_dir():
         raise SpdxGenerationError(f"repo-root must be a directory: {repo_root}")
     version, source_sha = _validate_identity(version, source_sha)
     created = _created_at(source_date_epoch)
-    lockfiles = _validate_lockfile_inventory(repo_root)
+    lockfiles = _validate_lockfile_inventory(repo_root, proof_table)
     dependencies = _parse_lockfiles(repo_root, lockfiles)
     # abspath preserves the final path component, allowing the regular-file
     # guard to reject a symlink rather than silently hashing its target.
     runtime_report = pathlib.Path(os.path.abspath(runtime_report))
     libraw_spdx = pathlib.Path(os.path.abspath(libraw_spdx))
     inputs = _collect_input_files(repo_root, lockfiles, runtime_report)
+    if proof_table:
+        runtime = runtime_report.read_text(encoding="utf-8")
+        if "module\tapp.argentroom.argentroom_proof_table\tflutter_release\t3" not in runtime.splitlines():
+            raise SpdxGenerationError("proof-table profile selected without its exact generated AAR")
+        for relative in (
+            "lab/proof_table/pubspec.yaml", "lab/proof_table/pubspec.lock",
+            "lab/proof_table/lib/main.dart", "lab/proof_table/lib/proof_film_selector.dart",
+            "app/src/prismProof/assets/legal/prism-ui/LICENSE",
+            "app/src/prismProof/assets/legal/prism-ui/NOTICE", "tools/release/build_proof_guest.sh",
+        ):
+            path = repo_root / relative
+            _require_regular_file(path, f"proof-table source {relative}")
+            inputs.append(InputFile(display_name=f"./{relative}", path=path, sha256=_sha256_file(path)))
+        inputs.sort(key=lambda entry: entry.display_name)
     libraw = _load_libraw_document(libraw_spdx)
     return _build_document(
         version=version,
@@ -962,6 +981,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--source-date-epoch", required=True)
     parser.add_argument("--libraw-spdx", type=pathlib.Path, required=True)
     parser.add_argument("--runtime-report", type=pathlib.Path, required=True)
+    parser.add_argument("--proof-table", action="store_true", help="Use the strict generated Flutter guest lock profile")
     parser.add_argument("--output", type=pathlib.Path, required=True)
     return parser
 
@@ -976,6 +996,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             source_date_epoch=arguments.source_date_epoch,
             libraw_spdx=arguments.libraw_spdx,
             runtime_report=arguments.runtime_report,
+            proof_table=arguments.proof_table,
         )
         payload = (
             json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"

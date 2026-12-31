@@ -3,4 +3,5 @@
     <string name="proof_table">Probetisch</string>
     <string name="proof_table_screen_proofs">Bildschirmproben dieser Bearbeitung, keine Abzüge in voller Auflösung</string>
     <string name="proof_table_use">Diesen Film verwenden</string>
+    <string name="proof_table_motion">Bewegte Kontaktprobe</string>
 </resources>

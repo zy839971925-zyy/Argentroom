@@ -3,4 +3,5 @@
     <string name="proof_table">Proof table</string>
     <string name="proof_table_screen_proofs">Screen proofs of this edit · not full-resolution prints</string>
     <string name="proof_table_use">Use this film</string>
+    <string name="proof_table_motion">Animated proof table</string>
 </resources>

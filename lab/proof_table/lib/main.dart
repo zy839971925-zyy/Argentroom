@@ -4,8 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import 'proof_film_selector.dart';
+
 const host = MethodChannel('app.argentroom/proof-table');
 void main() => runApp(const ProofApp());
+
+// Native paper and the Prism emulsion selector share a studio accent; never tint a photo.
+Color _studioSeed(Brightness brightness) => brightness == Brightness.dark
+    ? const Color(0xffcca570)
+    : const Color(0xff8e663d);
 
 class Plate {
   const Plate(this.id, this.name, this.png);
@@ -103,16 +110,21 @@ class _ProofAppState extends State<ProofApp> {
       ],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) => prism.Theme(
-        data: prism.ThemeData(brightness: Theme.of(context).brightness),
+        data: prism.ThemeData(
+          colorScheme: prism.ColorScheme.fromSeed(
+            seedColor: _studioSeed(Theme.of(context).brightness),
+            brightness: Theme.of(context).brightness,
+          ),
+        ),
         child: child ?? const SizedBox.shrink(),
       ),
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff8e663d)),
+        colorScheme: ColorScheme.fromSeed(seedColor: _studioSeed(Brightness.light)),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xffcca570),
+          seedColor: _studioSeed(Brightness.dark),
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
@@ -169,6 +181,17 @@ class _ProofDeskState extends State<ProofDesk> {
     super.initState();
     final i = widget.data.plates.indexWhere((p) => p.id == widget.data.current);
     picked = i < 0 ? 0 : i;
+  }
+
+  // MemoryImage keys hold the compressed PNG as well as its cached decoded thumbnail.
+  // Drop only this proof session's keys when it ends; do not flush unrelated app images.
+  @override
+  void dispose() {
+    final cache = PaintingBinding.instance.imageCache;
+    for (final plate in widget.data.plates) {
+      cache.evict(MemoryImage(plate.png), includeLive: false);
+    }
+    super.dispose();
   }
 
   Future<void> apply() async {
@@ -263,35 +286,12 @@ class _ProofDeskState extends State<ProofDesk> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                if (!large && !reduced && bounds.maxWidth >= 340)
-                  Semantics(
-                    label: title,
-                    child: prism.SegmentedControl<int>(
-                      segments: [
-                        for (var i = 0; i < d.plates.length; i++)
-                          (i, (i + 1).toString().padLeft(2, '0')),
-                      ],
-                      value: picked,
-                      onChanged: (i) {
-                        if (!committing) setState(() => picked = i);
-                      },
-                    ),
-                  )
-                else
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (var i = 0; i < d.plates.length; i++)
-                        ChoiceChip(
-                          label: Text(d.plates[i].name),
-                          selected: picked == i,
-                          onSelected: committing
-                              ? null
-                              : (_) => setState(() => picked = i),
-                        ),
-                    ],
-                  ),
+                ProofFilmSelector(
+                  names: [for (final plate in d.plates) plate.name],
+                  selected: picked,
+                  reduceMotion: reduced,
+                  onChanged: committing ? null : (i) => setState(() => picked = i),
+                ),
                 const SizedBox(height: 18),
                 FilledButton.icon(
                   key: const Key('apply'),

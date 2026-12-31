@@ -23,7 +23,7 @@ internal fun logicalModuleSeen(mark: OpticAnchor, seen: CameraOpticsObservation?
 }
 
 @Stable
-internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
+internal class FinderAutoZoom(anchors: List<OpticAnchor>) {
     var home by mutableStateOf<ClosedFloatingPointRange<Float>?>(null)
     var module by mutableStateOf<OpticAnchor?>(null)
         private set
@@ -40,17 +40,23 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
     val scale get() = module?.ratio ?: 1f
     // Metadata seeds the dial; a narrower bound session overrides it for this camera generation.
     private val measured = mutableStateMapOf<String, Float>()
+    private val transport = FinderTransportChoices(anchors)
+    val marks by derivedStateOf { transport.routes(measured) }
     fun recordRange(active: OpticAnchor?, limit: ClosedFloatingPointRange<Float>) {
         if (active == null) home = limit
         else if (limit.endInclusive.isFinite() && limit.endInclusive >= 1f)
             measured[active.route.id] = limit.endInclusive
     }
-    fun wanted(value: Float) = automaticModule(marks, value, module, dragging, measured, home)
-    val range get() = home?.let { opticalDialRange(marks, it, measured) }
-    private fun reachable(value: Float) = home?.let { reachableZoom(marks, value, it, measured) } ?: value
+    // One alternate *finder* negotiation per explicit user gesture. Never blacklist the
+    // failed module for future requests, and never issue an exposure here.
+    private var retryMarks by mutableStateOf<List<OpticAnchor>?>(null)
+    private val available get() = retryMarks ?: marks
+    fun wanted(value: Float) = automaticModule(available, value, module, dragging, measured, home)
+    val range get() = home?.let { opticalDialRange(available, it, measured) }
+    private fun reachable(value: Float) = home?.let { reachableZoom(available, value, it, measured) } ?: value
     val pending get() = switching || dragging || tap != null || target != null
 
-    fun begin() { tap = null; dragging = true }
+    fun begin() { retryMarks = null; tap = null; dragging = true }
     fun move(value: Float, lens: CameraLens?, limit: ClosedFloatingPointRange<Float>?) {
         if (!value.isFinite() || value <= 0f) return
         val framed = reachable(value)
@@ -66,6 +72,7 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
     }
     fun select(value: Float) {
         if (!value.isFinite() || value <= 0f) return
+        retryMarks = null
         dragging = false
         val framed = reachable(value)
         target = framed
@@ -86,7 +93,25 @@ internal class FinderAutoZoom(val marks: List<OpticAnchor>) {
         if (next == module) settle()
     }
     fun settle() { switching = false; tap = null; if (!dragging) target = null }
-    fun reset() { dragging = false; module = null; settle() }
+    /** Called only after all preview-bind configurations for *this exact* automatic
+     * sensor have failed, before the still transaction. Keep the user's target if one
+     * other public route can frame it. An unmeasured ceiling is not evidence of reach.
+     * Once a fallback settles, or on stale callbacks, do not switch the idle finder. */
+    fun recoverFailedAutoBind(failed: OpticAnchor): Boolean {
+        if (!switching || module != failed || retryMarks != null) return false
+        val goal = target ?: return false
+        val initial = home ?: return false
+        val routes = marks.filter { mark ->
+            opticalModule(mark.route) != opticalModule(failed.route) &&
+                (mark.ratio == goal || measured[mark.route.id] != null || mark.route.maxDigitalZoom != null)
+        }
+        val next = automaticModule(routes, goal, null, false, measured, initial)
+        if (next == null && goal !in initial) return false
+        retryMarks = routes
+        switched(next)
+        return true
+    }
+    fun reset() { dragging = false; module = null; retryMarks = null; settle() }
 }
 
 /** Key the decision by *which sensor* is wanted. Pixel-by-pixel movement

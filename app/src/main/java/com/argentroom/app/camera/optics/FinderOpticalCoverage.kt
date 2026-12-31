@@ -8,6 +8,36 @@ private fun OpticAnchor.globalMax(measured: Map<String, Float>): Float {
     return (ratio * cap).takeIf { it.isFinite() } ?: ratio
 }
 
+/** A rendered "5×" label is deliberately not a sensor identifier. Two sensors with
+ * the same rounded label may nevertheless have entirely disjoint physical framing
+ * ranges. In Auto the transport may use those ranges; the UI still omits ambiguous
+ * shortcut labels and the manual lens menu still shows each real module. If maps
+ * overlap, lack an upper limit, or only meet at one boundary, keep this conservative:
+ * the ordinary camera/manual selection is preferable to guessing which sensor won. */
+internal class FinderTransportChoices(anchors: List<OpticAnchor>) {
+    private val groups = anchors.sortedBy { it.ratio }.groupBy { opticMarkLabel(it.ratio) }.values
+    private val singles = groups.mapNotNull { it.singleOrNull() }
+    private val collisions = groups.filter { it.size > 1 }
+    fun routes(measured: Map<String, Float>): List<OpticAnchor> {
+        if (collisions.isEmpty()) return singles
+        return buildList {
+            addAll(singles)
+            for (group in collisions) {
+                var lastMax = 0f
+                val disjoint = group.all { mark ->
+                    val limit = measured[mark.route.id] ?: mark.route.maxDigitalZoom
+                    val hi = limit?.let { mark.ratio * it }
+                    val valid = limit != null && limit.isFinite() && limit >= 1f &&
+                        hi != null && hi.isFinite() && mark.ratio > lastMax
+                    if (valid) lastMax = checkNotNull(hi)
+                    valid
+                }
+                if (disjoint) addAll(group)
+            }
+        }.sortedBy { it.ratio }
+    }
+}
+
 internal fun opticalDialRange(marks: List<OpticAnchor>, home: ClosedFloatingPointRange<Float>,
                               measured: Map<String, Float>): ClosedFloatingPointRange<Float> {
     var low = home.start

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">この撮影のRAWを確認できません。同じシャッターの実際のJPEGを使用し、受信したDNGは保持します。</string>
-    <string name="camera_compat_optics">物理レンズを確認できません。現在のファインダーを実際のソース形式で撮影します。</string>
+    <string name="camera_compat_optics">物理レンズは未確認です。撮影時に実際の形式を記録します。</string>
+    <string name="camera_compat_optics_conflict">撮影していません。カメラが別のレンズを報告しました。再接続するか、自動を選んでください。</string>
     <string name="camera_compat_meter">有効なスポット測光点がありません。今回は中央重点測光を使用します。</string>
     <string name="camera_compat_experiment">実験機能が未準備です。追加露光なしで通常撮影します。</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW使用不可</string>
@@ -26,5 +27,5 @@
     <string name="camera_compat_try_jpeg">次は JPEG で試す</string>
     <string name="camera_compat_retry_raw">優先 RAW を再試行</string>
     <string name="camera_back_to_camera">カメラに戻る</string>
-    <string name="camera_inspect_higher_readout">クロップ後 約 %1$s MP · 高画素 RAW を確認</string>
+    <string name="camera_inspect_higher_readout">クロップ後 約 %1$s · 高画素 RAW を確認</string>
 </resources>

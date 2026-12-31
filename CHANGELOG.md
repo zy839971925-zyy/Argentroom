@@ -1,5 +1,11 @@
 # Changelog
 
+## Argentroom v2.0.6 (versionCode 55)
+
+- Preserve partially discoverable optics, accurate readout, active finder ownership and explicit shutter recovery.
+- Reclaim owned interrupted render staging and offer an optional native-hosted animated proof table; keep ordinary native proofing.
+- [完整中文更新日志](docs/releases/v2.0.6.md).
+
 ## Argentroom v2.0.5 (versionCode 54)
 
 - Route zoom requests by actual lens reach; keep options available when optional camera metadata is unreadable, and ask before substituting JPEG.

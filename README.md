@@ -75,7 +75,7 @@ The [material catalogue](app/src/main/assets/silverphase/stock_catalog.json) lis
 
 ## Inside the darkroom
 
-**V2.0.5**　Zoom chooses an optic that can frame the requested view. Missing optional metadata no longer vetoes an otherwise usable finder; RAW originals survive uncertain crop evidence and process restarts. The darkroom gets clearer proofing, more reliable metering, safer settings writes and bounded, verifiable caches. Android ARM64 only. [Release notes](docs/releases/v2.0.5.md).
+**V2.0.6**　Zoom chooses an optic that can frame the requested view. Missing optional metadata no longer vetoes an otherwise usable finder; RAW originals survive uncertain crop evidence and process restarts. The darkroom gets clearer proofing, more reliable metering, safer settings writes and bounded, verifiable caches. Android ARM64 only. [Release notes](docs/releases/v2.0.6.md).
 
 **Shoot now, develop later.** Tap to meter in the camera. Development starts after the shutter. When the gallery recognises a camera print, reopen the retained source and try a different treatment.
 

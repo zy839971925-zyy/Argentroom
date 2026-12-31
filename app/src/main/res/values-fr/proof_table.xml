@@ -3,4 +3,5 @@
     <string name="proof_table">Table de lecture</string>
     <string name="proof_table_screen_proofs">Épreuves écran de cette retouche, pas des tirages pleine définition</string>
     <string name="proof_table_use">Utiliser ce film</string>
+    <string name="proof_table_motion">Épreuves animées</string>
 </resources>

@@ -40,7 +40,7 @@
     <string name="spcam_permission_allow">允许使用相机</string>
     <string name="spcam_permission_denied">Argentroom 的相机权限已关闭，请在系统设置中开启后拍摄。</string>
     <string name="spcam_open_settings">打开设置</string>
-    <string name="spcam_unavailable">此设备没有可用的相机。</string>
+    <string name="spcam_unavailable">暂时未找到可用的前置或后置相机。</string>
     <string name="spcam_camera_error">相机暂时不可用</string>
     <string name="spcam_retry">重试</string>
     <string name="spcam_opening">正在打开相机</string>

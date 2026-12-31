@@ -29,8 +29,8 @@ internal fun <T> rememberFinderInventory(
 }
 
 @Composable
-internal fun rememberFinderHardwareInventory(context: Context, provider: ProcessCameraProvider?): FinderHardwareInventory? =
-    rememberFinderInventory(provider, routes = null, enabled = true, empty = null) {
+internal fun rememberFinderHardwareInventory(context: Context, provider: ProcessCameraProvider?, revision: Int = 0): FinderHardwareInventory? =
+    rememberFinderInventory(provider, routes = revision, enabled = true, empty = null) {
         val current = provider ?: return@rememberFinderInventory null
         withContext(ProcessDispatchers.io) {
             val cameraX = runCatching { cameraHardwareCatalog(context, current) }.getOrDefault(emptyList())

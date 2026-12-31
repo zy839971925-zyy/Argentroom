@@ -37,11 +37,11 @@ internal class FinderOpticalReference(
 
 @Composable
 internal fun rememberFinderOpticalReference(
-    catalog:FacingCameraCatalog,observedAtUnity:String?,
-):FinderOpticalReference = remember(catalog,observedAtUnity){
+    catalog:FacingCameraCatalog,observedAtUnity:String?,unityFocal:FinderUnityFocal?=null,
+):FinderOpticalReference = remember(catalog,observedAtUnity,unityFocal){
     val main=catalog.routes.singleOrNull { it.mainMatch }
         ?:catalog.routes.singleOrNull { it.id==observedAtUnity }
         ?:catalog.routes.singleOrNull()?.takeIf{it.physicalId==null}
     val unity=finderOpticalUnity(catalog.routes,observedAtUnity)
-    FinderOpticalReference(main,unity,opticalAnchors(unity,catalog.selectable))
+    FinderOpticalReference(main,unity,opticalAnchors(unity,catalog.selectable,unityFocal))
 }

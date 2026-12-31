@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="camera_raw_candidate_pre_crop">候選 %1$.1f MP（裁切前）</string>
-    <string name="camera_print_candidate_pixels">估算 ≤%1$.1f MP</string>
+    <string name="camera_raw_candidate_pre_crop">候選 %1$s（裁切前）</string>
+    <string name="camera_print_candidate_pixels">估算 ≤%1$s</string>
     <string name="camera_raw_candidate_dimensions">原生 RAW 候選串流 · %1$d × %2$d（裁切前）</string>
     <string name="camera_raw_candidate_crop_pending">實際成片像素等待 RAW 裁切確認</string>
     <string name="camera_max_off_route">主相機最高讀取僅在自動相機或獨立主相機確認真實主鏡頭時可選，不屬於目前鏡頭。</string>
     <string name="camera_front_jpeg_only">前置相機目前使用 JPEG，後置相機的 RAW 偏好保持不變。</string>
+    <string name="camera_pixel_count_unit">%1$s 像素</string>
+    <string name="camera_megapixel_count_unit">%1$s MP</string>
 </resources>

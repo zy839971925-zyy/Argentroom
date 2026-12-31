@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">RAW no verificado en esta toma. Se usa el JPEG real de la misma exposición; se conserva el DNG si llega.</string>
-    <string name="camera_compat_optics">La lente física no está confirmada. Se captura el encuadre actual con el formato de origen real.</string>
+    <string name="camera_compat_optics">El objetivo físico no está confirmado. Al disparar se registrará el formato de origen real.</string>
+    <string name="camera_compat_optics_conflict">No se ha tomado la foto: la cámara indica otro objetivo. Vuelve a conectarlo o selecciona Auto.</string>
     <string name="camera_compat_meter">No hay punto de medición válido. Se usa medición ponderada al centro.</string>
     <string name="camera_compat_experiment">Experimento no preparado. Captura normal sin exposición adicional.</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW no disponible</string>
@@ -26,5 +27,5 @@
     <string name="camera_compat_try_jpeg">Probar JPEG en la siguiente foto</string>
     <string name="camera_compat_retry_raw">Reintentar RAW preferido</string>
     <string name="camera_back_to_camera">Volver a la cámara</string>
-    <string name="camera_inspect_higher_readout">Tras el recorte ≈ %1$s MP · Ver RAW de alta resolución</string>
+    <string name="camera_inspect_higher_readout">Tras el recorte ≈ %1$s · Ver RAW de alta resolución</string>
 </resources>

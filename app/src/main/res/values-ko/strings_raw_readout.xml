@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="camera_raw_candidate_pre_crop">크롭 전 후보 %1$.1f MP</string>
-    <string name="camera_print_candidate_pixels">예상 ≤%1$.1f MP</string>
+    <string name="camera_raw_candidate_pre_crop">크롭 전 후보 %1$s</string>
+    <string name="camera_print_candidate_pixels">예상 ≤%1$s</string>
     <string name="camera_raw_candidate_dimensions">네이티브 RAW 후보 스트림 · %1$d × %2$d (크롭 전)</string>
     <string name="camera_raw_candidate_crop_pending">실제 사진 크기는 RAW 크롭 확인 후 결정</string>
     <string name="camera_max_off_route">메인 센서의 최대 읽기는 자동 또는 직접 선택한 메인 카메라에서 메인 렌즈가 확인될 때만 사용할 수 있습니다. 현재 렌즈의 모드가 아닙니다.</string>
     <string name="camera_front_jpeg_only">전면 카메라는 JPEG를 사용합니다. 후면 카메라의 RAW 설정은 유지됩니다.</string>
+    <string name="camera_pixel_count_unit">%1$s 픽셀</string>
+    <string name="camera_megapixel_count_unit">%1$s MP</string>
 </resources>

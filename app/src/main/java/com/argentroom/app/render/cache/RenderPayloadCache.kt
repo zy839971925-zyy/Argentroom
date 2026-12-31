@@ -36,6 +36,7 @@ internal class OwnedPayload(val data: ByteBuffer, val release: () -> Unit)
 // A full 6K float payload is hundreds of MiB. Avoid a single uninterruptible read/write
 // holding the cache lock while a different edit or a verified encoded hit is waiting.
 private const val PAYLOAD_IO_WINDOW = 4 shl 20
+private const val STAGED_PAYLOAD = "payload.tmp"
 
 private inline fun ByteBuffer.transferPayload(
     isCancelled: () -> Boolean,
@@ -236,7 +237,7 @@ internal class RenderPayloadCache(
         runCatching { write(key, result, scene, isCancelled) }.getOrElse { failure ->
             if (failure is CancellationException) {
                 // The swap has not begun: retain any previously completed payload and tap.
-                File(root, "payload.tmp").delete()
+                File(root, STAGED_PAYLOAD).delete()
                 throw failure
             }
             log("pre-render payload not stored", failure)
@@ -262,7 +263,7 @@ internal class RenderPayloadCache(
             bytes != null && bytes == it.y.size.toLong() * 4L &&
                 RenderStorageBudget.fits(payloadBytes + bytes, free)
         }
-        val staging = File(root, "payload.tmp")
+        val staging = File(root, STAGED_PAYLOAD)
         val checksum = result.acquireDataLease().use { lease ->
             val source = lease.data.duplicate().order(ByteOrder.nativeOrder())
             source.position(0)
@@ -326,7 +327,10 @@ internal class RenderPayloadCache(
     }
 
     fun maintain(clear: Boolean): DisposableCacheArea.Result = synchronized(lock) {
-        val names = setOf("payload.bin", "scene.bin", "payload.json")
+        // put() holds this same per-store lock throughout staging and promotion. An exact
+        // staging leaf still present under the lock is debris from an interrupted process,
+        // not a live write. Other temporary files and source photos never match this list.
+        val names = setOf("payload.bin", "scene.bin", "payload.json", STAGED_PAYLOAD)
         if (clear) metaMemo = null
         DisposableCacheArea.inspect(root, clear, names::contains)
     }
@@ -336,7 +340,7 @@ internal class RenderPayloadCache(
         metaFile.delete()
         payloadFile.delete()
         sceneFile.delete()
-        File(root, "payload.tmp").delete()
+        File(root, STAGED_PAYLOAD).delete()
         Unit
     }
 
