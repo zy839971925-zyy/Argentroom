@@ -58,9 +58,12 @@ is implied.
   sensor data as if the same photons were arriving at the print stage.
 - A supported rear lens may bind RAW + JPEG. Use a valid DNG only after
   confirmed physical-camera identity and framing: the fixed full sensor can
-  be cropped in the linear domain for settled digital zoom. Unknown geometry,
-  RAW setup or decode failure uses the same-shot, already framed JPEG, while
-  retaining a valid DNG when available. Front captures use JPEG. A separately
+  be cropped in the linear domain for settled digital zoom. When an aggregate actually offers RAW
+  but the physical field is uncertain, the shutter can still run; compare the
+  actual same-shot pixels before applying a digital crop. If this check is
+  inconclusive the DNG remains editable, without a speculative crop or
+  silently publishing its JPEG companion. A known JPEG-only capture requests
+  consent if RAW was preferred. Front captures use JPEG. A separately
   selected experimental Camera2 maximum RAW route requires the actual public
   capabilities, regular Bayer output, same-frame metadata and resource checks;
   ordinary capture remains default. Device support is not inferred from a

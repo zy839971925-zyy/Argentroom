@@ -24,15 +24,17 @@ internal fun keepShotPrivate(api: Int, writeGranted: Boolean, appOnlyAtShutter: 
 /** A new explicit RAW shutter is not consent to develop its JPEG companion.
  * Keep the old journal semantics only when it never recorded RAW-only intent. */
 internal fun CameraShotSettings?.requiresRawOriginal(dedicatedRawOnly: Boolean = false): Boolean =
-    dedicatedRawOnly || this?.shutterEvidence?.strictRaw == true
+    dedicatedRawOnly || this?.shutterEvidence?.strictRaw == true || this?.rawFraming?.verifyCompanionField == true
 
 internal fun cameraQueuedSourceAllowed(
     useDng: Boolean, settings: CameraShotSettings?, dedicatedRawOnly: Boolean, stagedDng: Boolean,
 ): Boolean = !settings.requiresRawOriginal(dedicatedRawOnly) || useDng && stagedDng
 
-private fun CameraShotSettings.journalRawIntent():String = shutterEvidence?.let {
-    if(it.strictRaw)"raw" else "other"
-} ?: "legacy"
+private fun CameraShotSettings.journalRawIntent(): String = when {
+    requiresRawOriginal() -> "raw"
+    shutterEvidence != null -> "other"
+    else -> "legacy"
+}
 
 /** A capture is staged until its selected original is kept for the editor. */
 internal class SpCameraCaptureFiles(

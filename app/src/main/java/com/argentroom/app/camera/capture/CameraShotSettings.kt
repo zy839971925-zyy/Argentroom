@@ -90,6 +90,7 @@ internal data class CameraShotSettings(
             rawFraming.fullSizes.forEach { (w, h) -> put(org.json.JSONArray().put(w).put(h)) }
         })
         put("rawFocalMm", rawFraming.expectedFocalMm?.toDouble() ?: JSONObject.NULL)
+        if (rawFraming.verifyCompanionField) put("rawCompanionField", true)
         if (rawFraming.strictFocalMatch) put("rawStrictFocal", true)
         rawFraming.expectedOrientation?.let { put("rawExpectedOrientation", it) }
         shutterEvidence?.let{put("shutterEvidence",it.json())}
@@ -144,6 +145,7 @@ internal data class CameraShotSettings(
                     if (json.isNull("rawFocalMm")) null else json.getDouble("rawFocalMm").toFloat(),
                     json.optBoolean("rawStrictFocal", false),
                     if (json.isNull("rawExpectedOrientation")) null else json.getInt("rawExpectedOrientation"),
+                    if (json.has("rawCompanionField")) requireNotNull(json.get("rawCompanionField") as? Boolean) else false,
                 ) else CameraRawFraming(),
                 shutterEvidence,
                 json.optJSONObject("nativeCapture")?.let(CameraNativeEvidence::read),

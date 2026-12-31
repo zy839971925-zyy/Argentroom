@@ -236,31 +236,26 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
     }.distinctBy { it.id }.sortedWith(compareBy({ it.front }, { it.equivalentMm ?: Int.MAX_VALUE }, { it.id }))
 }
 
-/** A normal RAW_SENSOR stream has full field of view unless a different RAW use case
- * is explicitly requested (we don't request CROPPED_RAW). A logical multi-camera at
- * non-unity may change lens, so it must not use this assumption. */
+/** This is the bound source's ordinary RAW stream, not maximum-pixel-mode or
+ * CROPPED_RAW. Sizes from an unpinned aggregate are only candidate geometry:
+ * they can admit a shutter, not establish which sensor supplied its pixels. */
 @androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
-internal fun cameraFixedRawGeometry(context: Context, provider: ProcessCameraProvider, selector: CameraSelector,
-    explicit: CameraHardwareLens?): Pair<List<Pair<Int, Int>>, Float?>? = runCatching {
-    fun sizes(ordinary: List<Size>): List<Pair<Int, Int>> =
-        ordinary.filter { it.width in 1..32768 && it.height in 1..32768 }
-            .map { it.width to it.height }.distinct().take(64)
-    if (explicit != null && explicit.focalChoicesMm.size>1) return@runCatching null
-    if (explicit != null) return@runCatching sizes(explicit.rawSizes).takeIf { it.isNotEmpty() }
-        ?.let { it to explicit.actualFocalMm }
+internal fun cameraRawFieldCandidate(context: Context, provider: ProcessCameraProvider, selector: CameraSelector,
+    explicit: CameraHardwareLens?): FinderBoundRawField? = runCatching {
+    if (explicit != null) return@runCatching explicit.boundRawField()
     val id = Camera2CameraInfo.from(provider.getCameraInfo(selector)).cameraId
     val c = context.getSystemService(CameraManager::class.java)?.getCameraCharacteristics(id)
         ?: return@runCatching null
-    if (Build.VERSION.SDK_INT >= 28 && c.physicalCameraIds.isNotEmpty()) return@runCatching null
-    if ((c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.size?:0)>1) return@runCatching null
+    val focals = runCatching { c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS) }.getOrNull()
+    val logical = Build.VERSION.SDK_INT >= 28 && (runCatching {
+        c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)
+    }.getOrNull() == true || runCatching { c.physicalCameraIds.isNotEmpty() }.getOrNull() != false)
     val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@runCatching null
-    val ordinary = map.getOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty() +
+    val ordinary = runCatching { map.getOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty() }.getOrDefault(emptyList()) +
         runCatching { map.getHighResolutionOutputSizes(ImageFormat.RAW_SENSOR)?.toList().orEmpty() }
             .getOrDefault(emptyList())
-    sizes(ordinary).takeIf { it.isNotEmpty() }?.let {
-        it to c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.singleOrNull()
-            ?.takeIf { it.isFinite() && it > 0f }
-    }
+    finderBoundRawField(ordinary, focals?.singleOrNull(), logical || (focals?.size ?: 0) > 1)
 }.getOrNull()
 
 /** Evidence for a separate Camera2 session. A reported combination count never
@@ -474,10 +469,12 @@ internal fun focusOpticEvidence(catalog:List<CameraHardwareLens>,bound:FinderSes
     return catalog.singleOrNull{matches(it)&&it.physicalId==null&&it.reportedLogicalMulti==false}
 }
 
+internal fun CameraHardwareLens.boundRawField(): FinderBoundRawField? =
+    finderBoundRawField(rawSizes, actualFocalMm, physicalId == null && reportedLogicalMulti == true ||
+        focalChoicesMm.size > 1)
+
 internal fun CameraHardwareLens.rawGeometry(): Pair<List<Pair<Int, Int>>, Float?>? =
-    rawSizes.filter { it.width in 1..32768 && it.height in 1..32768 }
-        .map { it.width to it.height }.distinct().take(64)
-        .takeIf { it.isNotEmpty() }?.let { it to actualFocalMm }
+    boundRawField()?.takeUnless { it.provisional }?.geometry
 
 internal fun maximumRawExifOrientation(manager: CameraManager, cameraId: String, rotation: Int): Int? =
     runCatching {

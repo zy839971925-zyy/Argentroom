@@ -450,7 +450,7 @@ private fun SpCameraContent(
         app, provider, lensChoices, supported = !useFront && android.os.Build.VERSION.SDK_INT >= 28,
         wantsRaw = probeNativeRaw, selectingOutput = presetOpen,
     )
-    var boundRawGeometry by remember { mutableStateOf<Pair<List<Pair<Int, Int>>, Float?>?>(null) }
+    var boundRawField by remember { mutableStateOf<FinderBoundRawField?>(null) }
     var opticalState by remember { mutableStateOf<CameraOpticsObservation?>(null) }
     var opticalPhysicalTransitions by remember { mutableLongStateOf(0L) }
     // Immutable observations used together by this presentation pass.
@@ -524,7 +524,7 @@ private fun SpCameraContent(
         val selector = explicitSelector
             ?: if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         streamConfigRejected=false
-        boundRawGeometry = if(basicPreview)null else cameraFixedRawGeometry(app, prov, selector, selectedHardware)
+        boundRawField = if(basicPreview)null else cameraRawFieldCandidate(app, prov, selector, selectedHardware)
         opticalState = null
         opticalPhysicalTransitions=0L
         val previewEpoch=nativePreviewEpoch.incrementAndGet()
@@ -1257,15 +1257,14 @@ private fun SpCameraContent(
         val shotOptics=resolveActiveCameraOptics(lensChoices,observed)?.takeIf{
             opticsMatchesConfirmedZoom(observed?.zoomRatio,confirmed)
         }
-        val shotObservedRatio=if(boundRawGeometry==null&&shotOptics?.actualFocalMm!=null)
-            opticalDigitalCropRatio(confirmed,selectedHardware?.equivalentMm?:mainHardware?.equivalentMm,shotOptics.equivalentMm)else null
-        val geometry=boundRawGeometry?:shotOptics?.takeIf{shotObservedRatio!=null}?.rawGeometry()
+        val shotBasis = finderRawCropBasis(boundRawField, shotOptics, confirmed,
+            selectedHardware?.equivalentMm ?: mainHardware?.equivalentMm, observed?.physicalId)
         val shotPlan = planCameraSession(
             useFront, rawSupported, rawRequested,
             rawBindRefused || capture.outputFormat != ImageCapture.OUTPUT_FORMAT_RAW_JPEG,
-            lens.desiredZoom, confirmed, confirmed != null, lens.adjusting, geometry != null,
-            observedRawCropRatio = shotObservedRatio,
-            opticalRawSupport = shotOptics?.opticalRawSupport,
+            lens.desiredZoom, confirmed, confirmed != null, lens.adjusting, shotBasis.geometry != null,
+            observedRawCropRatio = shotBasis.observedLocalCrop,
+            opticalRawSupport = shotBasis.opticalRawSupport,
             automaticLogicalCamera = selectedHardware?.physicalId == null,
         )
         val shutterEvidence=runCatching{
@@ -1285,16 +1284,9 @@ private fun SpCameraContent(
         // OEM metadata is not trusted to satisfy every geometry constructor.
         // A failed crop proof cannot prevent the bound ordinary shutter, nor
         // can it authorize applying an unknown zoom to a RAW.
-        val frozenFraming = runCatching {
-            geometry?.takeIf { shotPlan.usesRawDevelop && shotPlan.rawCropRatio != null }?.let {
-                CameraRawFraming(requireNotNull(shotPlan.rawCropRatio), it.first, it.second,
-                    strictFocalMatch = boundRawGeometry == null || selectedHardware?.physicalId!=null,
-                    expectedOrientation = shutterRawOrientation)
-            } ?: CameraRawFraming(expectedFocalMm=shotOptics?.actualFocalMm
-                ?: observed?.focalMm?.takeIf{lensProof==PhysicalLensProof.CONFIRMED},
-                strictFocalMatch=selectedHardware?.physicalId!=null,
-                expectedOrientation=shutterRawOrientation)
-        }.getOrNull()
+        val frozenFraming = freezeFinderRawFraming(shotBasis, shotPlan, selectedHardware?.physicalId != null,
+            shotOptics?.actualFocalMm ?: observed?.focalMm?.takeIf { lensProof == PhysicalLensProof.CONFIRMED },
+            shutterRawOrientation)
         val recipe = cameraSelection(filmId, shutterMetering, exposureEv, square, preset = filmicLc).copy(
             shotSettings = AppSettings.from(app).cameraShotSettings().withOutputPreset(outputPreset).copy(
                 shutterEvidence=shutterEvidence,
@@ -1503,11 +1495,11 @@ private fun SpCameraContent(
             metadataZoom == null || (actualZoom != null &&
                 kotlin.math.abs(metadataZoom - actualZoom) <= maxOf(.025f, actualZoom * .025f))
         }
-        val observedRatio = if (boundRawGeometry == null && currentOptics?.actualFocalMm != null)
-            opticalDigitalCropRatio(actualZoom, selectedHardware?.equivalentMm?:mainHardware?.equivalentMm, currentOptics.equivalentMm)
-        else null
-        val observedGeometry = currentOptics?.takeIf { observedRatio != null }?.rawGeometry()
-        val fixedRawGeometry = boundRawGeometry ?: observedGeometry
+        val referenceEquivalentMm = selectedHardware?.equivalentMm ?: mainHardware?.equivalentMm
+        val displayedBasis = remember(boundRawField, currentOptics, actualZoom,
+            referenceEquivalentMm, opticsObservation?.physicalId) {
+            finderRawCropBasis(boundRawField, currentOptics, actualZoom, referenceEquivalentMm, opticsObservation?.physicalId)
+        }
         val sessionPlan = planCameraSession(
             frontCamera = useFront,
             rawSupported = rawSupported,
@@ -1517,9 +1509,9 @@ private fun SpCameraContent(
             confirmedRatio = actualZoom,
             zoomConfirmed = lens?.zoomConfirmed == true,
             zoomAdjusting = pendingZoomAfterRebind != null || lens?.settingZoom == true || lens?.zoomingGesture == true,
-            fixedRawFieldOfView = fixedRawGeometry != null,
-            observedRawCropRatio = observedRatio,
-            opticalRawSupport = currentOptics?.opticalRawSupport,
+            fixedRawFieldOfView = displayedBasis.geometry != null,
+            observedRawCropRatio = displayedBasis.observedLocalCrop,
+            opticalRawSupport = displayedBasis.opticalRawSupport,
             automaticLogicalCamera = selectedHardware?.physicalId == null,
         )
         val rawCandidate = currentOptics?.let {
@@ -1532,9 +1524,9 @@ private fun SpCameraContent(
         val boundJpeg = imageCapture?.takeIf { it.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG }
             ?.resolutionInfo?.resolution?.let{RawSize(it.width,it.height)}
         val ordinaryReadout = cameraReadoutOffer(rawRequested,false,false,null,
-            sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
+            sessionPlan.usesRawDevelop,displayedBasis.geometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
         val currentReadout = cameraReadoutOffer(rawRequested,useNativeOrdinary||finderNativeOffer!=null,nightRawMode,finderNativeOffer?:rawCandidate,
-            sessionPlan.usesRawDevelop,fixedRawGeometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
+            sessionPlan.usesRawDevelop,displayedBasis.geometry?.first.orEmpty(),sessionPlan.rawCropRatio?:1f,boundJpeg,square)
         var recentRolls by remember { mutableStateOf(emptyList<String>()) }
         // An actual failed ordinary dual-output request can be followed by an
         // explicitly chosen simpler connection, never an automatic second shot.

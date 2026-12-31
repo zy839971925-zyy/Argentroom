@@ -16,7 +16,7 @@ internal enum class CameraPixelLimit(val pixels: Long?) {
 
 /** The full-size source is preserved; only the camera's render receives this immutable crop.
  * Both extents are fractions of the ORIGINAL long side, like spektrafilm io.crop_size.
- * Only confirmed, non-switching, uncropped RAW sources may use a digital crop factor. */
+ * A provisional logical view requires the actual same-shot pixels to corroborate its crop. */
 internal data class CameraRawFraming(
     val zoom: Float = 1f,
     /** Advertised ordinary RAW_SENSOR sizes, not the JPEG or max-mode map. */
@@ -25,12 +25,15 @@ internal data class CameraRawFraming(
     val strictFocalMatch: Boolean = false,
     /** Expected EXIF orientation from the admitted shutter, not the JPEG. */
     val expectedOrientation: Int? = null,
+    /** Logical owner, genuinely bound RAW, but no identified physical field. */
+    val verifyCompanionField: Boolean = false,
 ) {
     init {
         require(zoom.isFinite() && zoom in 1f..100f)
         require(fullSizes.size <= 64 && fullSizes.all { it.first in 1..32768 && it.second in 1..32768 })
         require(expectedFocalMm == null || expectedFocalMm.isFinite() && expectedFocalMm > 0f)
         require(zoom == 1f || fullSizes.isNotEmpty())
+        require(!verifyCompanionField || zoom > 1f)
         require(expectedOrientation == null || expectedOrientation in setOf(1,3,6,8))
     }
 
@@ -77,6 +80,10 @@ internal data class CameraRawFraming(
     ): Boolean {
         if (metadata.malformed) return false
         if ((zoom > 1f || strictFocalMatch) && !matchesFullFrame(w,h)) return false
+        if (verifyCompanionField && zoom > 1f) {
+            if (dedicatedRaw || metadata.focalMm?.let { !matchesFocalLength(it) } == true) return false
+            return companionGeometryProven()
+        }
         if (metadata.focalMm != null) return matchesFocalLength(metadata.focalMm)
         // Native dedicated capture must have its own capture-result proof.
         if (dedicatedRaw && strictFocalMatch) return false
