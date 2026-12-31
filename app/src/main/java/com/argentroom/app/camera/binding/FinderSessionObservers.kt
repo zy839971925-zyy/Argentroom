@@ -2,6 +2,8 @@
 package com.argentroom.app.camera
 
 import androidx.camera.core.Camera
+import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.CameraState
 import androidx.camera.core.ZoomState
 import androidx.camera.view.PreviewView
@@ -55,5 +57,26 @@ internal class FinderSessionObservers(
         info?.cameraState?.removeObserver(state)
         info?.zoomState?.removeObserver(zoom)
         finder.previewStreamState.removeObserver(stream)
+    }
+}
+
+/** SurfaceRequests are posted to the main executor. Unlike observations, an obsolete
+ * request must also be explicitly completed: forwarding it can replace the new
+ * lens's target in the shared PreviewView, and ignoring it can leave CameraX waiting. */
+internal fun ownedFinderSurface(
+    active: () -> Boolean,
+    finder: Preview.SurfaceProvider,
+    observe: (SurfaceRequest) -> Unit,
+): Preview.SurfaceProvider = Preview.SurfaceProvider { request ->
+    if (!active()) {
+        request.willNotProvideSurface()
+    } else {
+        // Optional colour/effect bookkeeping must never disable the live preview.
+        try {
+            observe(request)
+        } catch (e: RuntimeException) {
+            Diag.w("optional finder surface metadata unavailable: ${e.javaClass.simpleName}")
+        }
+        finder.onSurfaceRequested(request)
     }
 }

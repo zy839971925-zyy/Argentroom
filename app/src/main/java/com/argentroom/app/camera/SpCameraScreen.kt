@@ -410,7 +410,7 @@ private fun SpCameraContent(
     val mainHardware=opticalReference.main
     val opticAnchors=opticalReference.anchors
     val dial = remember(facingCatalog,opticAnchors,basicPreview,lensChoice,captureSizeRevision,prefersRaw,quick) {
-        FinderAutoZoom(uniqueOpticMarks(opticAnchors))
+        FinderAutoZoom(opticAnchors)
     }
     val manualLens = lensChoice?.takeIf { !basicPreview && it.front == useFront && it in separateCameras }
     val menuLens = manualLens ?: dial.module?.route
@@ -585,19 +585,16 @@ private fun SpCameraContent(
         // Observe precisely the negotiated preview range; forward the very
         // same SurfaceRequest to CameraX PreviewView. Look toggles do not
         // rebind the camera, change capture, or add a stream.
-        val cameraXSurfaceProvider=previewView.surfaceProvider
-        preview.setSurfaceProvider { request ->
-            if(observationsActive.get()){
-                // Fence a previous display effect before a replacement
-                // surface can deliver an unobserved color model.
-                if(android.os.Build.VERSION.SDK_INT>=33)
-                    runCatching{previewView.setRenderEffect(null)}
-                unknownSdrGrant=null
-                lookSurface=CameraLookSurface(++lookSurfaceSerial,
-                    request.dynamicRange==androidx.camera.core.DynamicRange.SDR)
-            }
-            cameraXSurfaceProvider.onSurfaceRequested(request)
-        }
+        preview.setSurfaceProvider(ownedFinderSurface(
+            active = { observationsActive.get() && nativePreviewEpoch.get() == previewEpoch },
+            finder = previewView.surfaceProvider,
+        ) { request ->
+            // Negotiate the new surface independently of the old display effect.
+            if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { previewView.setRenderEffect(null) }
+            unknownSdrGrant = null
+            lookSurface = CameraLookSurface(++lookSurfaceSerial,
+                request.dynamicRange == androidx.camera.core.DynamicRange.SDR)
+        })
         // RAW uses the largest *normal* stream the CameraX session can bind. High-res
         // normal-map selection is NOT Camera2 maximum-resolution sensor pixel mode.
         // JPEG uses quality mode with a real resolution request (Quick is latency-first).
@@ -1092,8 +1089,10 @@ private fun SpCameraContent(
     if (streaming && !presented) SideEffect { presented = true }
     val canContinue = automatic && dial.dragging && dial.switching && resumed && !issue
     val gestureOwner = if (globalRange != null) dial else null
-    LaunchedEffect(dial, dial.switching, cameraIssue, delayedPreview, resumed) {
-        if (resumed && dial.switching && (cameraIssue || delayedPreview)) {
+    // Confirmed exhaustion is handled below with its exact route. Do not let an
+    // older delayed-preview timer reset a different handoff or a live capture.
+    LaunchedEffect(dial, dial.module, dial.switching, cameraIssue, delayedPreview, resumed, adjustable, opticExhausted) {
+        if (resumed && adjustable && !opticExhausted && dial.switching && (cameraIssue || delayedPreview)) {
             delay(350)
             if (dial.switching && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value) dial.reset()
         }
@@ -1177,10 +1176,20 @@ private fun SpCameraContent(
     val mismatch=selectedPhysicalProof==PhysicalLensProof.CONTRADICTED || wrongSize
     var fallbackPrompt by remember(menuLens,imageCapture,opticExhausted){mutableStateOf(false)}
     var fallbackDismissed by remember(menuLens,imageCapture,opticExhausted){mutableStateOf(false)}
-    LaunchedEffect(dial, opticExhausted, mismatch, delayedPreview, imageCapture, resumed, adjustable, boundRoute) {
-        if (dial.module == null || !resumed || !adjustable) return@LaunchedEffect
+    val autoModuleAtComposition = dial.module
+    LaunchedEffect(dial, autoModuleAtComposition, opticExhausted, mismatch, delayedPreview, imageCapture, resumed, adjustable, boundRoute) {
+        val failed = autoModuleAtComposition ?: return@LaunchedEffect
+        if (manualLens != null || dial.module != failed || !resumed || !adjustable) return@LaunchedEffect
         if ((opticExhausted || delayedPreview || (mismatch && boundRoute == selectedHardware)) &&
             !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value) {
+            // Only a positively exhausted preview bind may borrow a different sensor.
+            // Conflicting output receipts are not reasons to retry an exposure.
+            if (opticExhausted && dial.recoverFailedAutoBind(failed)) {
+                Diag.i("optic auto renegotiate before shutter target=${dial.target} " +
+                    "from=${diagnosticOpticId(failed.route.physicalId ?: failed.route.logicalId)} " +
+                    "to=${dial.module?.let { diagnosticOpticId(it.route.physicalId ?: it.route.logicalId) } ?: "auto"}")
+                return@LaunchedEffect
+            }
             Diag.w("optic auto return to default after rejected or conflicting output")
             dial.reset()
             feedback.say(R.string.camera_drive_zoom_failed)
@@ -1232,7 +1241,9 @@ private fun SpCameraContent(
         val capture = imageCapture ?: return
         // Accepted JPEG is scoped to the real, currently selected session; RAW preference
         // remains intact on returning to Auto or choosing another optic.
-        val rawRequested = cameraRawRequested(useFront,prefersRaw,quick) && !formatConsent.accepted && !singleJpeg
+        val format = formatConsent.forExposure(cameraRawRequested(useFront,prefersRaw,quick),
+            singleJpeg, effectiveMaxRaw, useFreshAuto)
+        val rawRequested = format.raw
         if (formatConsent.open) return
         if (MaxRawRuntime.busy.value || inspecting || !canShoot || lens == null || lens.adjusting || destination == CameraSaveChoice.REVIEW) return
         cancelFinderBookmark()
@@ -1273,7 +1284,7 @@ private fun SpCameraContent(
         if(physicalUnproven) feedback.say(R.string.camera_compat_optics)
         val automaticNative = sameFinderCandidate(observed, confirmed, capture, rawRequested)
         val nativeExposure = lens.confirmedNativeExposure(observed?.sensorExposureIndex)
-            ?: if ((useNativeOrdinary || effectiveMaxRaw != null || automaticNative != null) && (lens.exposure?.index ?: 0) == 0)
+            ?: if ((useNativeOrdinary || format.maximum != null || automaticNative != null) && (lens.exposure?.index ?: 0) == 0)
                 com.argentroom.app.camera.maxraw.NativeExposureIntent.Neutral else null
         val shotOptics=resolveActiveCameraOptics(lensChoices,observed)?.takeIf{
             opticsMatchesConfirmedZoom(observed?.zoomRatio,confirmed)
@@ -1293,7 +1304,7 @@ private fun SpCameraContent(
                 lens.desiredZoom.takeIf{it.isFinite()&&it in .01f..1000f},confirmed?.takeIf{it.isFinite()&&it in .01f..1000f},
                 selectedHardware?.equivalentMm?.takeIf{it in 1..1200},shotOptics?.equivalentMm?.takeIf{it in 1..1200},observed?.focalMm?.takeIf{
                     shotOptics!=null&&it.isFinite()&&it in .01f..10000f
-                },effectiveMaxRaw?.let{CaptureExtent.of(it.width,it.height)},
+                },format.maximum?.let{CaptureExtent.of(it.width,it.height)},
                 nativeExposure?.takeIf { it.index != 0 }, strictRaw = false,
                 requestedOptic=RequestedOpticReceipt.from(selectedHardware,observed))
         }.getOrNull() // Optional diagnostics must never block ordinary capture.
@@ -1324,7 +1335,7 @@ private fun SpCameraContent(
         // advertised native RAW size. At digital zoom, a verified main lens
         // is photographed at 1x and the frozen desired field is cropped in
         // scene-linear pixels. Never use this path for another physical lens.
-        effectiveMaxRaw?.takeUnless{formatConsent.accepted}?.let { requested ->
+        format.maximum?.let { requested ->
             val main = mainHardware
             val focal = main?.actualFocalMm
             val manager = app.getSystemService(android.hardware.camera2.CameraManager::class.java)
@@ -1421,7 +1432,7 @@ private fun SpCameraContent(
         // Check an explicitly selected same-frame experiment before issuing
         // any shutter. If preflight fails, the still-unstarted ordinary route
         // can be used; a started experimental shutter is never repeated.
-        val freshRequest=if(useFreshAuto&&shutterEvidence!=null&&capture.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG){
+        val freshRequest=if(format.fresh&&shutterEvidence!=null&&capture.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG){
             val live=nativePreview.get()?.takeIf{it.first==nativePreviewEpoch.get()}?.second
             val now=android.os.SystemClock.elapsedRealtimeNanos()
             val reserve=com.argentroom.app.camera.freshraw.freshAutoReserveBytes(
