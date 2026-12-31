@@ -132,7 +132,10 @@ internal fun privateRawFrame(
         geometry?.uprightAspect(metadata.orientation) else null
     val compatibleAspect=decoded==null||rawAspect==null||
         kotlin.math.abs(decoded.toDouble()/rawAspect-1.0)<=.02
-    val proof=allowRequestedCrop&&geometry!=null&&metadata!=null&&
+    // The logical provider can deliver a full-size mosaic of an already zoomed view.
+    // A private/restarted edit has no positive same-shutter scene witness. EXIF, IFD
+    // sizes and orientation still describe the original but cannot authorize another crop.
+    val proof=allowRequestedCrop&&!requested.verifyCompanionField&&geometry!=null&&metadata!=null&&
         rawAspect!=null&&compatibleAspect&&geometry.fullFrame(requested)&&
         requested.matchesFocalLength(metadata.focalMm)&&
         (requested.expectedOrientation==null||requested.expectedOrientation==metadata.orientation)

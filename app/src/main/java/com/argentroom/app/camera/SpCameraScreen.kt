@@ -23,7 +23,8 @@
  * OUTPUT_FORMAT_RAW_JPEG, ImageCapture is bound in that format and every shot writes a DNG
  * beside its JPEG. A confirmed, fixed RAW field of view may develop a digital zoom
  * from a scene-linear crop of the full DNG. Logical-camera lens switching is not inferred
- * from zoom alone; an ambiguous framing uses the already-framed JPEG, retaining the DNG.
+ * from zoom alone. Ambiguous high-zoom RAW uses the same-shutter companion only to
+ * verify framing; without proof, retain the original DNG instead of printing a JPEG.
  */
 package com.argentroom.app.camera
 

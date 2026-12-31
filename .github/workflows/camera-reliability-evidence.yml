@@ -127,6 +127,7 @@ jobs:
             printf '%s  %s\n' 50bc64ee8cfbbfb6c0531e29ab428ff985506a16fe2d1d2e74656f21b54505f6 "$ARGENTROOM_DNG_CALIBRATION_FIXTURES/iphone_xs.dng" | sha256sum -c -
             ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
               --tests '*DngInputCalibrationTest' --tests '*CameraCaptureEvidenceTest' \
+              --tests '*DngRecoveryGeometryTest' --tests '*CameraPrivateRecipeRecoveryTest' \
               --tests '*CameraCaptureReportUiTest' --tests '*CameraRawRegressionTest' --stacktrace
           elif [[ "$EVIDENCE" == capture-quality ]]; then
             ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
