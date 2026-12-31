@@ -110,6 +110,65 @@ class StudioProofTableUiTest {
         compose.runOnIdle { assertTrue(writes.isEmpty()) }
     }
 
+    @Test fun animatedProofIsAnExplicitPrivateResultRouteAndCannotCommitTheWrongSession() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val component = android.content.ComponentName(app.packageName, PROOF_GUEST)
+        org.robolectric.Shadows.shadowOf(app.packageManager).addActivityIfNotPresent(component)
+        val sent = mutableListOf<Pair<Int,android.content.Intent>>()
+        val owner = object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+                override fun <I,O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I,O>,
+                    input: I, options: androidx.core.app.ActivityOptionsCompat?) {
+                    sent += requestCode to contract.createIntent(app,input)
+                }
+            }
+        }
+        val writes = mutableListOf<String>()
+        val samples = plates
+        compose.setContent {
+            CompositionLocalProvider(
+                androidx.activity.compose.LocalActivityResultRegistryOwner provides owner,
+                LocalSpReduceMotion provides true, LocalStudioResolvedDark provides false,
+            ) {
+                StudioProofTableEntry(samples, "same-source", "amber", true, { true }, writes::add)
+            }
+        }
+        // Native remains first-class even if the guest exists in this build.
+        compose.onNodeWithTag("proof-table.open").performClick()
+        compose.onNodeWithTag("proof-table.close").performClick()
+        compose.runOnIdle { assertTrue(sent.isEmpty()); assertTrue(writes.isEmpty()) }
+        fun start(n:Int): Pair<Int,String> {
+            compose.onNodeWithTag("proof-table.motion").performClick()
+            compose.waitUntil(timeoutMillis = 8000) { sent.size == n }
+            return compose.runOnIdle {
+                val (request, launch) = sent.last()
+                assertEquals(component, launch.component)
+                val token = launch.getStringExtra(PROOF_TOKEN)!!
+                val mount = ProofGuestSession.get(token)!!
+                assertEquals(listOf("amber","silver"),mount.plates.map { it.id })
+                assertTrue(mount.plates.all { it.png.size in 1..300000 })
+                request to token
+            }
+        }
+        val (first,t1) = start(1)
+        compose.runOnIdle {
+            owner.activityResultRegistry.dispatchResult(first,android.app.Activity.RESULT_OK,
+                android.content.Intent().putExtra(PROOF_TOKEN,"wrong").putExtra(PROOF_PICK,"silver"))
+            assertTrue(writes.isEmpty()); assertNull(ProofGuestSession.get(t1))
+        }
+        val (second,t2) = start(2)
+        compose.runOnIdle {
+            owner.activityResultRegistry.dispatchResult(second,android.app.Activity.RESULT_CANCELED,null)
+            assertTrue(writes.isEmpty()); assertNull(ProofGuestSession.get(t2))
+        }
+        val (third,t3) = start(3)
+        compose.runOnIdle {
+            owner.activityResultRegistry.dispatchResult(third,android.app.Activity.RESULT_OK,
+                android.content.Intent().putExtra(PROOF_TOKEN,t3).putExtra(PROOF_PICK,"silver"))
+            assertEquals(listOf("silver"),writes); assertNull(ProofGuestSession.get(t3))
+        }
+    }
+
     @Test fun onlyBoundedFramesFromTheCurrentCatalogCanCrossTheBridge() {
         val bitmap=plates.first().pixels
         assertTrue(proofPlates(mapOf("a" to "A"),ContactFrames(mapOf("a" to bitmap),true)).isEmpty())
