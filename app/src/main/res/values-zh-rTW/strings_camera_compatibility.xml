@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">本次 RAW 無法可靠驗證，將使用同次快門真實 JPEG；若收到 DNG，仍保留原片。</string>
-    <string name="camera_compat_optics">實體鏡頭尚未確認。按目前取景拍攝，記錄實際來源格式。</string>
+    <string name="camera_compat_optics">實體鏡頭待確認，拍攝時會記錄實際來源格式。</string>
+    <string name="camera_compat_optics_conflict">未拍攝：相機回報的鏡頭與所選鏡頭不符。請重新連線，或切回自動。</string>
     <string name="camera_compat_meter">尚未選擇有效點測區域，本次使用中央重點測光。</string>
     <string name="camera_compat_experiment">實驗模式尚未就緒，本次使用一般相機，不額外曝光。</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW 暫不可用</string>

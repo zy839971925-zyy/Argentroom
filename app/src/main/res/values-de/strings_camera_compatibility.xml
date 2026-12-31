@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">RAW für diese Aufnahme nicht bestätigt. Das echte JPEG derselben Auslösung wird verwendet; ein geliefertes DNG bleibt erhalten.</string>
-    <string name="camera_compat_optics">Das physische Objektiv ist nicht bestätigt. Aufnahme mit der aktuellen Vorschau und tatsächlichem Quellformat.</string>
+    <string name="camera_compat_optics">Das physische Objektiv ist nicht bestätigt. Beim Auslösen wird das tatsächliche Quellformat erfasst.</string>
+    <string name="camera_compat_optics_conflict">Kein Foto aufgenommen: Die Kamera meldet ein anderes Objektiv. Bitte neu verbinden oder Auto wählen.</string>
     <string name="camera_compat_meter">Kein gültiger Messpunkt gewählt. Diese Aufnahme nutzt mittenbetonte Messung.</string>
     <string name="camera_compat_experiment">Experiment nicht bereit. Normale Aufnahme ohne weitere Belichtung.</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW nicht verfügbar</string>

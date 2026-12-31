@@ -41,7 +41,7 @@
     <string name="spcam_permission_allow">Allow camera</string>
     <string name="spcam_permission_denied">Camera access is off for Argentroom. Turn it on in Settings to shoot.</string>
     <string name="spcam_open_settings">Open Settings</string>
-    <string name="spcam_unavailable">No camera is available on this device.</string>
+    <string name="spcam_unavailable">No front or rear camera is available right now.</string>
     <string name="spcam_camera_error">The camera is unavailable right now</string>
     <string name="spcam_retry">Retry</string>
     <string name="spcam_opening">Opening the camera</string>

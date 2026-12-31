@@ -23,3 +23,9 @@ RAW 和同快门 JPEG 可以有不同的宽高比。比如 4:3 的感光器可�
 开发者参考：[Android 多摄像头流配置与 RAW 约束](https://source.android.com/docs/core/camera/multi-camera#stream-configuration-map)。逻辑流和指定的物理输出不能混为一谈；某个厂商机型是否可用仍需以实机为准。
 
 **相关开源实现。** [Android 相机示例](https://github.com/android/camera-samples)适合查 Camera2 拍摄与图像回调；[OpenCineCam](https://github.com/LibreStatic/opencinecam)清楚区分锁定物理镜头和在该镜头上数码变焦；[FILCamera](https://github.com/c52e/filcamera)区分可重显影的 DNG、实时胶片预览和最终处理。Argentroom 不把相机菜单当作传感器收据，也不因缺失可选元数据禁用普通快门。胶片工作台可对照 [SpektraLens](https://github.com/qing1989/SpektraLens) 的公开版本；这里不推断商业产品未公开的实现。这些参考不是额外运行依赖。
+
+### 找不到相机时
+
+[CameraX 的 `hasCamera()`](https://developer.android.com/reference/androidx/camera/lifecycle/ProcessCameraProvider#hasCamera(androidx.camera.core.CameraSelector)) 返回“没有”，和查询本身失败，是两种情况。如果暂时读不到后摄信息，取景器仍尝试用户选的后摄，不会悄悄换成自拍。若系统明确报告前后摄都不可用，点 **重试** 可重新查询，不必退出应用，不会自动拍摄，也不会把手选的镜头改成自动。
+
+当 Camera2 暂时读不到物理镜头组时，可使用 CameraX 公开的物理镜头选择器作为候选。它表明该镜头可以被请求，不证明 RAW 支持、焦距或本次拍摄实际用了这枚镜头。

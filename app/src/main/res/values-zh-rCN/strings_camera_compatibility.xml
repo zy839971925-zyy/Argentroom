@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">本次 RAW 无法可靠验证，将使用同次快门真实 JPEG；若收到 DNG，仍保留原片。</string>
-    <string name="camera_compat_optics">物理镜头尚未确认。按当前取景拍摄，记录实际源格式。</string>
+    <string name="camera_compat_optics">物理镜头待确认，拍摄时会记录实际源格式。</string>
+    <string name="camera_compat_optics_conflict">未拍摄：相机报告的镜头与所选镜头不符。请重新连接，或切回自动。</string>
     <string name="camera_compat_meter">尚未选择有效点测区域，本次使用中央重点测光。</string>
     <string name="camera_compat_experiment">实验模式尚未就绪，本次使用普通相机，不额外曝光。</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW 暂不可用</string>

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">RAW não confirmado nesta captura. Usa-se o JPEG real do mesmo disparo; o DNG recebido é preservado.</string>
-    <string name="camera_compat_optics">A lente física não foi confirmada. Captura do enquadramento atual no formato de origem real.</string>
+    <string name="camera_compat_optics">A lente física não foi confirmada. O formato de origem real será registrado ao fotografar.</string>
+    <string name="camera_compat_optics_conflict">Nenhuma foto foi tirada: a câmera indicou outra lente. Reconecte-a ou escolha Auto.</string>
     <string name="camera_compat_meter">Nenhum ponto de medição válido. Usa-se medição ponderada ao centro.</string>
     <string name="camera_compat_experiment">Experimento indisponível. Captura normal sem exposição adicional.</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW indisponível</string>

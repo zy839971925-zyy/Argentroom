@@ -383,15 +383,18 @@ private fun SpCameraContent(
         val result = runCatching { awaitCameraProvider(app) }
         result.onSuccess { provider = it }.onFailure { cameraIssue = true }
     }
-    val hasBack = remember(provider) { provider?.let { p -> runCatching { p.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) } ?: false }
-    val hasFront = remember(provider) { provider?.let { p -> runCatching { p.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) } ?: false }
-    val noLens = provider != null && !hasBack && !hasFront
-    val useFront = (wantFront && hasFront) || (!hasBack && hasFront)
+    // Retry discovery only on explicit request, never on every camera/gesture recomposition.
+    var discoveryRevision by remember { mutableIntStateOf(0) }
+    var hardwareDiscoveryRevision by remember { mutableIntStateOf(0) }
+    val discoveryProvider = provider
+    val facings = rememberFinderFacings(discoveryProvider, discoveryRevision) { selector -> checkNotNull(discoveryProvider).hasCamera(selector) }
+    val noLens = facings.none
+    val useFront = facings.useFront(wantFront)
 
     // Query only public metadata together, off the UI thread. A manual lens
     // row and its native RAW candidate belong to one inventory; a late
     // probe must never replace an already selected/in-flight CameraX lens.
-    val hardwareInventory = rememberFinderHardwareInventory(app, provider)
+    val hardwareInventory = rememberFinderHardwareInventory(app, provider, hardwareDiscoveryRevision)
     val hardwareLenses = hardwareInventory?.cameraX
     val nativeModules = hardwareInventory?.native.orEmpty()
     val facingCatalog=rememberFacingCameraCatalog(provider,hardwareLenses,useFront)
@@ -918,6 +921,18 @@ private fun SpCameraContent(
     }
     fun recoverFinder(manual:Boolean){
         if(manual)cancelFinderBookmark()
+        if (manual && resumed && !busy && !armed && !SpCameraIntake.state.value.busy && !MaxRawRuntime.busy.value) {
+            // Preserve the requested format and facing if enumeration did not run or explicitly
+            // found nothing. No timer or retry action ever presses the shutter on the user's behalf.
+            if (noLens || (facings.uncertain && camera == null)) {
+                discoveryRevision++
+                // A cold inventory is temporarily empty. Never let it substitute Auto for
+                // an explicit (or in-flight optical) route while that route is reconnecting.
+                if (lensChoice == null && dial.module == null) hardwareDiscoveryRevision++
+                if (noLens) { retry++; return }
+                // Unknown facing does not supersede a real stream rejection below.
+            }
+        }
         if(manual && opticExhausted && !busy && !armed && resumed){
             opticAttemptIndex=0;opticExhausted=false;retry++;return
         }
@@ -1232,7 +1247,7 @@ private fun SpCameraContent(
         // if a camera worker has just disproved it before Compose updates.
         // Unknown metadata and ordinary Auto remain shutter-capable.
         if(lensProof==PhysicalLensProof.CONTRADICTED){
-            feedback.say(R.string.camera_compat_optics);return
+            feedback.say(R.string.camera_compat_optics_conflict);return
         }
         // A queued UI frame must not retain a film-spot/AF ticket belonging
         // to another physical module at shutter time.
@@ -1821,7 +1836,7 @@ private fun SpCameraContent(
                         SpCamButton(
                             title = stringResource(if (useFront) R.string.spcam_flip_to_back else R.string.spcam_flip_to_front),
                             glyph = SpCamGlyph.FLIP,
-                            enabled = hasFront && hasBack && adjustable && camera != null,
+                            enabled = provider != null && resumed && facings.mayFlip && adjustable && (camera != null || issue),
                             rotation = controlRotation,
                         ) {
                             cancelFinderBookmark()

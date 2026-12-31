@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">이 촬영의 RAW를 확인하지 못했습니다. 동일 셔터의 실제 JPEG를 사용하며 수신한 DNG는 보관합니다.</string>
-    <string name="camera_compat_optics">물리 렌즈를 확인하지 못했습니다. 현재 파인더를 실제 원본 형식으로 촬영합니다.</string>
+    <string name="camera_compat_optics">물리 렌즈가 확인되지 않았습니다. 촬영 시 실제 원본 형식을 기록합니다.</string>
+    <string name="camera_compat_optics_conflict">촬영하지 않았습니다. 카메라가 다른 렌즈를 보고했습니다. 다시 연결하거나 자동을 선택하세요.</string>
     <string name="camera_compat_meter">유효한 스폿 측광점이 없습니다. 이번에는 중앙 중점 측광을 사용합니다.</string>
     <string name="camera_compat_experiment">실험 기능이 준비되지 않았습니다. 추가 노출 없이 일반 촬영합니다.</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW 사용 불가</string>

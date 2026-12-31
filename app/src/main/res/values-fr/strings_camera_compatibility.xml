@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="camera_compat_jpeg">RAW non vérifié pour cette prise. Le JPEG réel du même déclenchement est utilisé ; le DNG reçu est conservé.</string>
-    <string name="camera_compat_optics">Objectif physique non confirmé. Prise de la scène affichée dans le format source réel.</string>
+    <string name="camera_compat_optics">Objectif physique non confirmé. Le format source sera enregistré lors de la prise de vue.</string>
+    <string name="camera_compat_optics_conflict">Aucune photo prise : la caméra signale un autre objectif. Reconnectez-le ou choisissez Auto.</string>
     <string name="camera_compat_meter">Aucun point de mesure valide. Mesure pondérée centrale pour cette prise.</string>
     <string name="camera_compat_experiment">Expérience indisponible. Prise normale sans exposition supplémentaire.</string>
     <string name="camera_compat_jpeg_label">JPEG · RAW indisponible</string>

@@ -182,9 +182,6 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
         if(unavailable>0)android.util.Log.i("Argentroom","Camera2 public routes absent from last complete CameraX inventory: $unavailable")
     }else android.util.Log.i("Argentroom","CameraX inventory incomplete; absent logical routes remain unknown")
 
-    fun unknown(id:String,physical:String?,front:Boolean)=CameraHardwareLens(
-        if(physical==null)"camera:$id" else "camera:$id/physical:$physical",id,physical,front,
-        null,null,emptyList(),emptyList(),null)
     return buildList {
         val defaultBackId = runCatching {
             Camera2CameraInfo.from(provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)).cameraId
@@ -192,19 +189,27 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
         for ((info,id) in advertised) {
             if(id==null)continue
             val c=characteristics(id)
-            val observed=resolveProviderCameraFacing(
-                runCatching{info.lensFacing}.getOrNull(),
-                runCatching{c?.get(CameraCharacteristics.LENS_FACING)}.getOrNull(),
-            )?:continue
+            val metadataFacing = runCatching { c?.get(CameraCharacteristics.LENS_FACING) }.getOrNull()
+            val observed=resolveProviderCameraFacing(runCatching{info.lensFacing}.getOrNull(), metadataFacing)?:continue
             val front=observed.front
-            if(c==null||!observed.trustCharacteristics){
-                // The provider really exposes the public logical route, but
-                // this HAL metadata could not be read consistently. Never
-                // discard unrelated good modules or infer focal/RAW facts.
-                add(unknown(id,null,front));continue
+            if(metadataFacing!=null&&!observed.trustCharacteristics){
+                // Explicit facing contradiction: preserve only the known public parent.
+                add(uncharacterizedLens(id,null,front));continue
+            }
+            val group = if (Build.VERSION.SDK_INT >= 28)
+                discoverPhysicalGroup({ c?.takeIf { observed.trustCharacteristics }?.physicalCameraIds }, { publicSelectorChildren(info) })
+            else PhysicalGroup(emptySet(), PhysicalGroupSource.CAMERA2)
+            if (group.source == PhysicalGroupSource.CAMERAX_SELECTORS) {
+                // A reported selector is an attemptable route, NOT physical capture proof.
+                com.argentroom.app.diagnostics.Diag.i("optic catalogue: camera2 group unavailable; " +
+                    "public CameraX child selectors=" + group.ids.size)
+            }
+            if (c == null || !observed.trustCharacteristics || group.source == PhysicalGroupSource.UNKNOWN) {
+                addAll(uncharacterizedRoutes(id, front, group.ids))
+                continue // no validated basis for a default lens, optical ratio or RAW capability
             }
             val choices=runCatching {
-                val children=if(Build.VERSION.SDK_INT>=28)c.physicalCameraIds else emptySet()
+                val children=group.ids
                 if(children.isEmpty())listOf(make(id,null,c,front).copy(mainMatch=!front && id==defaultBackId,unityOpticalReference=!front && id==defaultBackId))
                 // The default standalone rear device is an actual unity reference,
                 // even if the HAL also exposes independent tele/ultrawide IDs.
@@ -214,7 +219,7 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
                     val logicalSize=runCatching{c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
                     val entries=children.sorted().map{physical->
                         val child=characteristics(physical)
-                        val lens=child?.let{runCatching{make(id,physical,it,front)}.getOrNull()}?:unknown(id,physical,front)
+                        val lens=child?.let{runCatching{make(id,physical,it,front)}.getOrNull()}?:uncharacterizedLens(id,physical,front)
                         val childSize=runCatching{child?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)}.getOrNull()
                         val sizeAndFocalMatch=id==defaultBackId&&!front&&logicalFocal!=null&&
                             lens.actualFocalMm!=null&&kotlin.math.abs(logicalFocal-lens.actualFocalMm)<.05f&&
@@ -230,7 +235,7 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
                     val oneOptic=entries.count{it.unityOpticalReference}==1
                     entries.map{it.copy(mainMatch=oneRaw&&it.mainMatch,unityOpticalReference=oneOptic&&it.unityOpticalReference)}
                 }
-            }.getOrElse{listOf(unknown(id,null,front))}
+            }.getOrElse{listOf(uncharacterizedLens(id,null,front))}
             addAll(choices)
         }
     }.distinctBy { it.id }.sortedWith(compareBy({ it.front }, { it.equivalentMm ?: Int.MAX_VALUE }, { it.id }))
