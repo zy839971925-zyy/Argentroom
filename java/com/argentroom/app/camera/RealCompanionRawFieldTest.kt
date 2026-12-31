@@ -41,8 +41,8 @@ class RealCompanionRawFieldTest {
             val i = intensity(x,y); repeat(3) { data.putFloat(i) }
         }
         data.rewind()
-        fun jpeg(name: String, field: (Int,Int)->Float): File {
-            val b = BufferedImage(w/2,h/2,BufferedImage.TYPE_INT_RGB)
+        fun jpeg(name: String, width: Int = w/2, height: Int = h/2, field: (Int,Int)->Float): File {
+            val b = BufferedImage(width,height,BufferedImage.TYPE_INT_RGB)
             for (y in 0 until b.height) for (x in 0 until b.width) {
                 val linear=field(x,y).toDouble().coerceIn(0.0,1.0)
                 val srgb=(255 * if(linear<=.0031308) 12.92*linear else 1.055*linear.pow(1/2.4)-.055)
@@ -53,6 +53,11 @@ class RealCompanionRawFieldTest {
         }
         val croppedJpeg = jpeg("accepted.jpg") { x,y -> intensity(w/4+x,h/4+y) }
         val fullJpeg = jpeg("already-same-field.jpg") { x,y -> intensity(2*x,2*y) }
+        // Real 16:9 Camera2 output: a horizontal central strip of the 4:3 optical field.
+        val widescreen = jpeg("cropped-wide.jpg", height=144) { x,y -> intensity(128+x,120+y) }
+        val sameWide = jpeg("already-same-wide.jpg", height=144) { x,y -> intensity(x*2,48+2*y) }
+        val offsetWide = jpeg("different-region-wide.jpg", height=144) { x,y -> intensity(30+x,12+y) }
+        val misoriented = jpeg("wrong-orientation.jpg", width=144,height=256) { x,y -> intensity(170+x,70+y) }
         val flat = jpeg("no-evidence.jpg") { _,_ -> .5f }
         val framing = CameraRawFraming(2f,listOf(w to h),verifyCompanionField=true)
         LinearImage(data,w,h).use { raw ->
@@ -60,6 +65,10 @@ class RealCompanionRawFieldTest {
                 CameraDngMetadata(6f,1,false), false) { sameShotRawCropMatches(raw,companion,framing){} }
             assertTrue("Matches a true 2× crop of the RAW", verify(croppedJpeg))
             assertFalse("Full RAW and JPEG already have the same field; another crop cuts off the photo", verify(fullJpeg))
+            assertTrue("A genuine center zoom can be proven across a different output aspect ratio",verify(widescreen))
+            assertFalse("Aspect conversion alone must never be mistaken for zoom",verify(sameWide))
+            assertFalse("A nonmatching scene region is not a registered crop",verify(offsetWide))
+            assertFalse("Do not invent a 90-degree orientation",verify(misoriented))
             assertFalse("No distinguishable content is not proof", verify(flat))
         }
     }
