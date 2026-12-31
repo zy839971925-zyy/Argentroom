@@ -52,7 +52,6 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -391,19 +390,9 @@ private fun SpCameraContent(
     // Query only public metadata together, off the UI thread. A manual lens
     // row and its native RAW candidate belong to one inventory; a late
     // probe must never replace an already selected/in-flight CameraX lens.
-    val hardwareInventory by produceState<Pair<List<CameraHardwareLens>,List<NativeOpticModule>>?>(null, provider) {
-        value = null
-        val p = provider ?: return@produceState
-        value = withContext(ProcessDispatchers.io) {
-            val cameraX=runCatching { cameraHardwareCatalog(app, p) }.getOrDefault(emptyList())
-            val native=if(android.os.Build.VERSION.SDK_INT>=28)runCatching {
-                app.getSystemService(android.hardware.camera2.CameraManager::class.java)?.let(::nativeOpticCatalog).orEmpty()
-            }.getOrDefault(emptyList())else emptyList()
-            cameraX to native
-        }
-    }
-    val hardwareLenses=hardwareInventory?.first
-    val nativeModules=hardwareInventory?.second.orEmpty()
+    val hardwareInventory = rememberFinderHardwareInventory(app, provider)
+    val hardwareLenses = hardwareInventory?.cameraX
+    val nativeModules = hardwareInventory?.native.orEmpty()
     val facingCatalog=rememberFacingCameraCatalog(provider,hardwareLenses,useFront)
     val lensChoices=facingCatalog.routes
     val separateCameras=facingCatalog.selectable
@@ -412,7 +401,7 @@ private fun SpCameraContent(
     // stream or output-pinning metadata; it genuinely captures JPEG only.
     var basicPreviewRequested by remember(provider,useFront,prefersRaw,quick,captureSizeRevision){mutableStateOf(false)}
     val basicPreview = basicPreviewRequested&&!nativeRawMode&&!nightRawMode&&!freshRawMode
-    var observedMainId by remember(useFront) { mutableStateOf<String?>(null) }
+    var observedMainId by remember(provider, useFront) { mutableStateOf<String?>(null) }
     val opticalReference=rememberFinderOpticalReference(facingCatalog,observedMainId)
     val mainHardware=opticalReference.main
     val opticAnchors=opticalReference.anchors
@@ -457,14 +446,10 @@ private fun SpCameraContent(
     val probeNativeRaw = android.os.Build.VERSION.SDK_INT >= 28 && prefersRaw && !quick && !useFront
     var rejectedSameFinderRaw by remember(provider) { mutableStateOf(emptySet<SameFinderRawRoute>()) }
     var sameFinderAttempt by remember(provider) { mutableStateOf<SameFinderRawAttempt?>(null) }
-    val nativeCandidates by produceState<List<NormalRawLens>>(emptyList(),lensChoices,probeNativeRaw,presetOpen) {
-        if((probeNativeRaw||presetOpen)&&!useFront&&android.os.Build.VERSION.SDK_INT>=28) {
-            value=withContext(ProcessDispatchers.io){
-                val manager=app.getSystemService(android.hardware.camera2.CameraManager::class.java)
-                lensChoices.flatMap{lens->manager?.let{NormalRawCamera.probe(it,lens.logicalId,lens.physicalId)}.orEmpty()}
-            }
-        }else value=emptyList()
-    }
+    val nativeCandidates = rememberFinderRawInventory(
+        app, provider, lensChoices, supported = !useFront && android.os.Build.VERSION.SDK_INT >= 28,
+        wantsRaw = probeNativeRaw, selectingOutput = presetOpen,
+    )
     var boundRawGeometry by remember { mutableStateOf<Pair<List<Pair<Int, Int>>, Float?>?>(null) }
     var opticalState by remember { mutableStateOf<CameraOpticsObservation?>(null) }
     var opticalPhysicalTransitions by remember { mutableLongStateOf(0L) }
@@ -1510,18 +1495,7 @@ private fun SpCameraContent(
         val normalActive by MaxRawRuntime.normalActive.collectAsStateWithLifecycle()
         val nightActive by MaxRawRuntime.nightActive.collectAsStateWithLifecycle()
         val nightFusing by MaxRawRuntime.nightFusing.collectAsStateWithLifecycle()
-        val unwrapped = remember { FloatArray(1) }
-        val wantedRotation = (quarterDegrees(deviceRotation) - quarterDegrees(displayRotation)).toFloat()
-        val controlTarget = remember(wantedRotation) {
-            val current = unwrapped[0]
-            val delta = Math.IEEEremainder((wantedRotation - current).toDouble(), 360.0).toFloat()
-            (current + delta).also { unwrapped[0] = it }
-        }
-        val controlRotation by animateFloatAsState(
-            controlTarget,
-            animationSpec = if (reduceMotion) tween(0) else SpMotion.easeOut(220),
-            label = "controlRotation",
-        )
+        val controlRotation = rememberFinderControlRotation(deviceRotation, displayRotation, reduceMotion)
 
         val active = shots.firstOrNull { it.phase == SpShotPhase.DEVELOPING }
         val currentOptics = activeHardware?.takeIf {
@@ -1572,30 +1546,10 @@ private fun SpCameraContent(
             drive.failure.canTryBasicConnection()&&
             imageCapture?.outputFormat==ImageCapture.OUTPUT_FORMAT_RAW_JPEG
         val retryPreference=adjustable&&resumed&&ordinarySession&&rawRequested&&basicPreview
-        var reviewTaught by remember { mutableStateOf(false) }
-        var reviewHint by remember { mutableStateOf(false) }
-        LaunchedEffect(proof?.id, proof?.phase, reviewing) {
-            reviewHint = false
-            if (reviewing) reviewTaught = true
-            if (proof?.phase == SpShotPhase.DONE && !reviewTaught) {
-                delay(850)
-                reviewHint = true
-                delay(3600)
-                reviewHint = false
-                reviewTaught = true
-            }
-        }
-        var hints by remember { mutableStateOf(false) }
-        LaunchedEffect(resumed, streaming) {
-            hints = resumed && streaming
-            if (hints) { delay(4200); hints = false }
-        }
-        var acceptedIndex by remember {
-            androidx.compose.runtime.mutableLongStateOf(latest?.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.id ?: 0L)
-        }
-        LaunchedEffect(drive.phase, drive.shotId) {
-            if (drive.phase == SpDrivePhase.QUEUED) drive.shotId?.let { acceptedIndex = it }
-        }
+        val teaching = rememberFinderTeaching(proof?.id, proof?.phase, reviewing, resumed, streaming)
+        val acceptedIndex = rememberAcceptedFrameNumber(
+            latest?.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.id, drive.phase, drive.shotId,
+        )
         CameraBench(
             index = acceptedIndex, square = square, reduce = reduceMotion,
             filmEv = exposureEv.takeIf { resumed && streaming && !issue && !noLens },
@@ -1691,8 +1645,8 @@ private fun SpCameraContent(
             },
             status = {
                 CameraStatus(
-                    drive, developing, active, cameraProgress(active), lens?.exposure, exposureEv, draggingEv, hints,
-                    reviewHint = reviewHint,
+                    drive, developing, active, cameraProgress(active), lens?.exposure, exposureEv, draggingEv, teaching.finder,
+                    reviewHint = teaching.contact,
                     failureLabel = when {
                         opticExhausted -> stringResource(R.string.camera_manual_unavailable)
                         currentFailure&&!basicPreview -> stringResource(cameraFailureLabel(drive.failure))

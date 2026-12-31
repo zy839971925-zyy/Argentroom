@@ -30,9 +30,9 @@ The Android entry points are [the finder](../app/src/main/java/com/argentroom/ap
 
 | When changing… | Start here (relative to `app/src/main/java/com/argentroom/app/`) |
 |---|---|
-| Lens choices, zoom anchors, switch evidence | `camera/optics/`; CameraX surface/session binding and per-binding observer lifetime in `camera/binding/`, Camera2 viewport + capture controller in `camera/native/` |
+| Lens choices, zoom anchors, switch evidence | `camera/optics/`; CameraX surface/session binding and per-binding observer lifetime in `camera/binding/` (`FinderHardwareInventory` owns cold capability reads; replacing the provider clears old evidence immediately), Camera2 viewport + capture controller in `camera/native/` |
 | Shutter, save, or an unprocessed original | `camera/capture/` → `camera/archive/`; development and publication in `camera/development/` |
-| A finder button or light meter | `camera/ui/`, `camera/metering/` |
+| A finder button or light meter | `camera/ui/` (`FinderSettingsMenus`, `FinderShutterDock`, `FinderFilmRollBank`, `FinderLensSelector`; `FinderChromePresentation` owns rotation, hints and the accepted-frame display), `camera/metering/` |
 | Edit state, undo or reopening a photo | `editor/session/` (`EditorHistoryNavigation` owns undo/redo/timeline gestures across all entry points); screen-owned lifecycle and view models at the editor root |
 | Film/paper selection or measuring latitude | `editor/materials/`, `editor/metering/` |
 | Crop, comparison, visual proof, export | `editor/geometry/`, `editor/preview/`, `editor/export/`; layout and tools in `editor/ui/` |
