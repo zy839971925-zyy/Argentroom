@@ -66,6 +66,7 @@ internal fun planCameraSession(
     val unityConfirmed = rawMatchesFraming(confirmedRatio, zoomConfirmed, zoomAdjusting)
     val (source, reason) = when {
         frontCamera -> CameraDevelopSource.CAMERA_JPEG to "front_camera"
+        !rawSupported && rawBindRefused && prefersRaw -> CameraDevelopSource.CAMERA_JPEG to "raw_bind_refused"
         !rawSupported -> CameraDevelopSource.CAMERA_JPEG to "raw_unsupported"
         !prefersRaw -> CameraDevelopSource.CAMERA_JPEG to "user_jpeg"
         rawBindRefused -> CameraDevelopSource.CAMERA_JPEG to "raw_bind_refused"
@@ -139,7 +140,7 @@ internal fun ordinaryCameraShutter(plan:CameraSessionPlan,boundRawJpeg:Boolean,
  * explicitly pinned child RAW out of CameraX's logical DNG writer; the
  * independent real physical-RAW experiment handles that route. */
 internal fun ordinaryRawCandidate(front:Boolean,pinnedPhysical:Boolean,cameraXRawJpeg:Boolean):Boolean =
-    !front&&!pinnedPhysical&&cameraXRawJpeg
+    attemptFinderRaw(front, pinnedPhysical, cameraXRawJpeg)
 
 /** Restore a previous composition only through real, finite zoom limits.
  * An OEM with missing/invalid zoom metadata must not keep a bound camera

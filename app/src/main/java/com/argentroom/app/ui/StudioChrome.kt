@@ -32,6 +32,7 @@ internal data class StudioChrome(
     val glass get() = style == StudioStyle.GLASS
 }
 
+internal val LocalStudioResolvedDark = staticCompositionLocalOf { true }
 internal val LocalStudioChrome = staticCompositionLocalOf { StudioChrome() }
 
 @Composable

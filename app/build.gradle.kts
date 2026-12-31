@@ -24,7 +24,12 @@ val keystoreProps = Properties().apply {
 val hasReleaseKeystore = keystorePropsFile.exists() &&
     keystoreProps.getProperty("storeFile") != null
 
+val proofAar = providers.gradleProperty("spk.proofAar").orNull
 android {
+    if (proofAar != null) {
+        sourceSets.getByName("main").kotlin.srcDir("src/prismProof/java")
+        sourceSets.getByName("main").assets.srcDir("src/prismProof/assets")
+    }
     // Versioned, offline release notes, sourced from the same files used for publication.
     sourceSets.getByName("main").assets.srcDir(rootProject.file("docs/releases"))
     // Host tests live on a release-independent, commit-pinned QA ref. The ordinary
@@ -239,6 +244,10 @@ kotlin {
 }
 
 dependencies {
+    if (proofAar != null) {
+        implementation(project(":lab:proof_table:host"))
+        implementation(providers.gradleProperty("spk.proofCoordinate").get())
+    }
     implementation(project(":engine:spektra-core"))
     implementation(project(":lib:libraw"))
     implementation(project(":lib:tiffwriter"))

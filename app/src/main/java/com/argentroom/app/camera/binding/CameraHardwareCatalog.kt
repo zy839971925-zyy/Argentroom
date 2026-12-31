@@ -47,6 +47,8 @@ internal data class CameraHardwareLens(
     val reportedLogicalMulti:Boolean?=null,
     val analysisSizes:List<Size> = emptyList(),
     val focusTrigger:FocusTriggerKind=FocusTriggerKind.UNKNOWN,
+    /** Both normal JPEG size queries returned. Nonempty partial evidence is not exclusive. */
+    val jpegStreamMapReadable: Boolean = false,
 ) {
     /** Lack of a physical capability alone is not a contradiction to an
      * actually bound logical RAW+JPEG capture. A listed stream is evidence of
@@ -111,13 +113,13 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
     fun make(logicalId: String, physicalId: String?, c: CameraCharacteristics, front: Boolean): CameraHardwareLens {
         fun <T> optional(key:CameraCharacteristics.Key<T>):T? = runCatching{c.get(key)}.getOrNull()
         val map = optional(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        fun ordinary(format: Int): Pair<List<Size>,Boolean> {
-            val base=runCatching { checkNotNull(map).getOutputSizes(format)?.toList().orEmpty() }
-            val high=runCatching { checkNotNull(map).getHighResolutionOutputSizes(format)?.toList().orEmpty() }
-            return (base.getOrDefault(emptyList())+high.getOrDefault(emptyList()))
-                .filter { it.width > 0 && it.height > 0 }.distinct() to (base.isSuccess&&high.isSuccess)
-        }
+        fun ordinary(format: Int) = readPhysicalSizes(
+            normal = { checkNotNull(map).getOutputSizes(format)?.toList() },
+            slow = { checkNotNull(map).getHighResolutionOutputSizes(format)?.toList() },
+            usable = { it.width > 0 && it.height > 0 },
+        )
         val ordinaryRaw=ordinary(ImageFormat.RAW_SENSOR)
+        val ordinaryJpeg=ordinary(ImageFormat.JPEG)
         val afModes=optional(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
         val focals=optional(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
             .filter{it.isFinite()&&it>0f}.distinct().sorted()
@@ -147,14 +149,15 @@ internal fun cameraHardwareCatalog(context: Context, provider: ProcessCameraProv
             // equivalent on logical multi-camera HALs. Keep the stream sizes
             // as candidates, never as proof that CameraX can bind a RAW.
             // The actual saved native DNG is still checked before development.
-            rawSizes = ordinaryRaw.first,
+            rawSizes = ordinaryRaw.values,
             reportedLogicalMulti = if(Build.VERSION.SDK_INT<28) false else optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA),
-            jpegSizes = ordinary(ImageFormat.JPEG).first,
-            analysisSizes = ordinary(ImageFormat.YUV_420_888).first,
+            jpegSizes = ordinaryJpeg.values,
+            jpegStreamMapReadable = ordinaryJpeg.complete,
+            analysisSizes = ordinary(ImageFormat.YUV_420_888).values,
             reportsRawCapability = optional(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW),
-            rawStreamMapReadable = ordinaryRaw.second,
+            rawStreamMapReadable = ordinaryRaw.complete,
             focalChoicesMm=focals,sensorDiagonalMm=diagonal,
             maxDigitalZoom=optional(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)?.takeIf { it.isFinite() && it>=1f },
             fixedFocus=fixedFocusFact(optional(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE),afModes),

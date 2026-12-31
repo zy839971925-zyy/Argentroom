@@ -336,7 +336,7 @@ internal fun SpektraTheme(
             else -> spektraLightScheme()
         }
     }
-    CompositionLocalProvider(LocalStudioChrome provides chrome) {
+    CompositionLocalProvider(LocalStudioChrome provides chrome, LocalStudioResolvedDark provides dark) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             motionScheme = if (LocalSpReduceMotion.current) ReducedMotionScheme else MotionScheme.expressive(),

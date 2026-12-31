@@ -30,15 +30,16 @@ internal const val LAB_ART = "lab-art:"
  * stamp and a localised TalkBack label even when other text is enlarged. */
 @Composable
 internal fun SpLabSwitch(active: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    val tones = LocalStockDeskTones.current
     val studioTouch = rememberSpHaptics()
     val title = spS(R.string.lab_group)
     val reduce = LocalSpReduceMotion.current
     val plate = animateColorAsState(
-        if (active) SpStyle.accent else SpStyle.accent.copy(.13f),
+        if (active) tones.accent else tones.accent.copy(.13f),
         if (reduce) SpMotion.snap() else SpMotion.easeOut(155), label = "labPlate",
     )
     val ink = animateColorAsState(
-        if (active) SpStyle.ink else SpStyle.accent,
+        if (active) tones.onAccent else tones.accent,
         if (reduce) SpMotion.snap() else SpMotion.easeOut(155), label = "labInk",
     )
     Box(

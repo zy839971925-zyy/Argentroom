@@ -24,7 +24,8 @@ internal class FinderCaptureUseCase(
             .setTargetRotation(deviceRotation)
         if (compatibleOptic) {
             builder.setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .setResolutionSelector(opticStreamSelector(selectedHardware?.jpegSizes.orEmpty()))
+                .setResolutionSelector(opticStreamSelector(selectedHardware?.jpegSizes.orEmpty(),
+                    selectedHardware?.jpegStreamMapReadable == true))
             pinPhysicalOutput(builder, selectedHardware?.physicalId)
             return builder.build()
         }
@@ -51,10 +52,10 @@ internal class FinderCaptureUseCase(
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             .setAllowedResolutionMode(rate)
             .setResolutionStrategy(size)
-        val childSizes = selectedHardware?.takeIf { it.physicalId != null }?.jpegSizes.orEmpty()
-        if (!raw && childSizes.isNotEmpty()) {
-            val allowed = childSizes.toSet()
-            builder.setResolutionFilter { offered, _ -> opticStreamSizes(offered, allowed) }
+        val child = selectedHardware?.takeIf { it.physicalId != null }
+        if (!raw && child != null && child.jpegSizes.isNotEmpty()) {
+            val allowed = child.jpegSizes.toSet()
+            builder.setResolutionFilter { offered, _ -> orderedPhysicalSizes(offered, allowed, child.jpegStreamMapReadable) }
         }
         return builder.build()
     }

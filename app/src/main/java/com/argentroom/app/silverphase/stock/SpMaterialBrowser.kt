@@ -7,47 +7,26 @@ package com.argentroom.app.silverphase
 
 import com.argentroom.app.ui.LiquidToolbarRow
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import com.argentroom.app.look.ContactFrames
 import com.argentroom.app.look.LiveContact
@@ -58,7 +37,7 @@ import com.argentroom.app.look.StockEntry
 private const val DIRECT = "special.scan"
 private const val DI = "special.di"
 
-private data class BrowserItem(
+internal data class StockBrowserEntry(
     val key: String,
     val title: String,
     val detail: String,
@@ -76,7 +55,14 @@ internal fun SpMaterialList(
     memory: SpMaterialMemory,
     enabled: Boolean,
     contact: LiveContact? = null,
-) {
+) = StockDeskAppearance {
+    StockBrowserContent(host, paper, memory, enabled, contact)
+}
+
+@Composable
+private fun StockBrowserContent(host: SpEditorHost, paper: Boolean, memory: SpMaterialMemory,
+    enabled: Boolean, contact: LiveContact?) {
+    val tones = LocalStockDeskTones.current
     val ctx = LocalContext.current
     androidx.compose.runtime.DisposableEffect(memory) {
         val unsubscribe=memory.observeFavorites()
@@ -92,7 +78,7 @@ internal fun SpMaterialList(
         stocks.map { s ->
             val entry = StockCatalog.entry(ctx, s.id)
             val description = listOfNotNull(s.mediumAndSpeed(entry), s.balanceLabel(entry)).joinToString(" · ")
-            BrowserItem(
+            StockBrowserEntry(
                 s.id, s.name, description, s.coverAsset, if (paper) SpGlyph.PHOTO else SpGlyph.FILM,
                 s, entry, SpStockSearch(
                     s.id, s.name, s.speedLabel, s.isPaper, s.isPositive, s.isMonochrome, entry?.balance,
@@ -118,11 +104,11 @@ internal fun SpMaterialList(
         }
         buildList {
             if (paper && filter == SpMaterialFilter.ALL && words.isEmpty()) {
-                add(BrowserItem(
+                add(StockBrowserEntry(
                     DIRECT, spS(R.string.sp_no_print_profile), spS(R.string.sp_scan_film_directly_sub),
                     SCAN_ART, SpGlyph.FILM,
                 ))
-                if (offerDI) add(BrowserItem(
+                if (offerDI) add(StockBrowserEntry(
                     DI, spS(R.string.sp_digital_intermediate), "Cineon Log", DI_ART, SpGlyph.FILM_STACK,
                 ))
             }
@@ -199,9 +185,9 @@ internal fun SpMaterialList(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (searching) {
-                    SearchField(paper, query, items.size, { query = it }, ::closeSearch)
+                    StockSearchField(paper, query, items.size, { query = it }, ::closeSearch)
                 } else {
-                    CategoryButton(
+                    StockFilterButton(
                         filter, filters, items.size, Modifier.weight(1f),
                         showCount = showCategoryCount,
                         compactLab = categoryRoom < 100.dp * maxOf(1f, scale),
@@ -231,9 +217,31 @@ internal fun SpMaterialList(
                 }
             }
             if (proofs != null) {
+                if (!paper && contact != null) {
+                    val names = remember(items) { items.associate { it.key to it.title } }
+                    val visible by remember(grid) { derivedStateOf {
+                        val window = grid.layoutInfo
+                        window.visibleItemsInfo.filter {
+                            it.offset.y < window.viewportEndOffset && it.offset.y + it.size.height > window.viewportStartOffset
+                        }.mapNotNull { it.key as? String }
+                    } }
+                    val plates = remember(proofs, names, visible, current) {
+                        val ordered = visible.sortedBy { if (it == current) 0 else 1 }
+                        val labels = ordered.mapNotNull { id -> names[id]?.let { id to it } }.toMap()
+                        proofPlates(labels, proofs)
+                    }
+                    StudioProofTableEntry(plates, contact.revision, current, enabled && !grid.isScrollInProgress, contact::canUseNow) { id ->
+                        val picked = catalog.firstOrNull { it.key == id }?.stock
+                        if (picked != null) {
+                            host.state.filmicLc = false
+                            host.setFilm(picked)
+                            memory.touch(picked.id)
+                        }
+                    }
+                }
                 Text(
                     spS(if (proofs.unavailable) R.string.studio_photo_paused else R.string.studio_photo_caption),
-                    style = SpDesign.caption, color = SpStyle.secondary,
+                    style = SpDesign.caption, color = tones.secondary,
                     modifier = Modifier.padding(horizontal = SpDesign.contentInset, vertical = 3.dp)
                         .testTag("materials.photo-caption"),
                 )
@@ -260,7 +268,7 @@ internal fun SpMaterialList(
                         placementSpec = SpMotion.smooth028(IntOffset.VisibilityThreshold),
                         fadeOutSpec = SpMotion.easeOut(120),
                     )
-                    MaterialTile(
+                    StockBrowserTile(
                         item = item, sheet = sheet, stacked = stacked, artWidth = artWidth,
                         photo = if (allowed) proofs?.images?.get(item.key) else null,
                         detail = when {
@@ -297,285 +305,14 @@ internal fun SpMaterialList(
                         else -> R.string.sp_no_materials_match
                     }
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(spS(message), style = SpDesign.parameter, color = SpStyle.secondary)
-                        SpTextAction(spS(R.string.studio_filter_clear), color = SpStyle.accent) {
+                        Text(spS(message), style = SpDesign.parameter, color = tones.secondary)
+                        SpTextAction(spS(R.string.studio_filter_clear), color = tones.accent) {
                             filter = SpMaterialFilter.ALL
                             closeSearch()
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CategoryButton(
-    filter: SpMaterialFilter,
-    filters: List<SpMaterialFilter>,
-    count: Int,
-    modifier: Modifier,
-    showCount: Boolean,
-    compactLab: Boolean,
-    select: (SpMaterialFilter) -> Unit,
-) {
-    val overlay = LocalSpOverlay.current
-    var origin by remember { mutableStateOf<SpOrigin?>(null) }
-    var menu by remember { mutableStateOf(false) }
-    val reduce = LocalSpReduceMotion.current
-    val description = spS(R.string.sp_material_category)
-    val state = filter.title + ", " + spS(R.string.studio_shown_count, count)
-    Box(modifier) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = SpDesign.hitSize)
-                .spOriginOf({ origin = it }, radiusPx = 0f)
-                .spPressable(pressedScale = .98f) {
-                    val bounds = origin
-                    if (overlay != null && bounds != null) {
-                        overlay.showMenu(bounds, filters.map {
-                            SpMenuItem(it.title, checked = it == filter) { select(it) }
-                        })
-                    } else menu = true
-                }
-                .semantics { contentDescription = description; stateDescription = state }
-                .padding(start = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            AnimatedContent(
-                targetState = filter, modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {},
-                transitionSpec = spSwapTransition(reduce), label = "materialCategory",
-            ) {
-                // The full explanation stays in the menu and accessibility state.
-                val lab = it == SpMaterialFilter.EXPERIMENTAL
-                Text(
-                    when {
-                        !lab -> it.title
-                        compactLab -> spS(R.string.lab_compact)
-                        else -> it.title.substringBefore(" · ")
-                    },
-                    style = SpDesign.sectionTitle, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            SpGlyphIcon(SpGlyph.CHEVRON_DOWN, SpStyle.primary, Modifier.size(12.dp))
-            if (showCount && LocalDensity.current.fontScale <= 1.3f) {
-                Text(
-                    count.toString(), style = SpDesign.label, color = SpStyle.secondary,
-                    modifier = Modifier.clearAndSetSemantics {}.background(SpStyle.well, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-            }
-        }
-        if (menu) DropdownMenu(true, { menu = false }, containerColor = SpStyle.menuSurface) {
-            for (option in filters) DropdownMenuItem(
-                text = { Text(option.title, color = SpStyle.primary, style = SpDesign.parameter) },
-                leadingIcon = {
-                    Box(Modifier.size(14.dp)) {
-                        if (option == filter) SpGlyphIcon(SpGlyph.CHECK, SpStyle.primary, Modifier.size(14.dp))
-                    }
-                },
-                onClick = { select(option); menu = false },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RowScope.SearchField(
-    paper: Boolean,
-    query: String,
-    count: Int,
-    update: (String) -> Unit,
-    close: () -> Unit,
-) {
-    val focus = remember { FocusRequester() }
-    val manager = LocalFocusManager.current
-    SpChromeButton(spS(R.string.sp_done), SpGlyph.BACK, onClick = close)
-    BasicTextField(
-        query, update, singleLine = true, textStyle = SpDesign.parameter.copy(color = SpStyle.primary),
-        cursorBrush = SolidColor(SpStyle.accent),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { manager.clearFocus() }),
-        modifier = Modifier.weight(1f).heightIn(min = SpDesign.hitSize)
-            .focusRequester(focus).semantics { contentDescription = spS(R.string.sp_search_materials) },
-        decorationBox = { input ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text(
-                    spS(if (paper) R.string.studio_search_paper else R.string.studio_search_film),
-                    style = SpDesign.parameter, color = SpStyle.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                input()
-            }
-        },
-    )
-    val result = spS(R.string.studio_shown_count, count)
-    Text(count.toString(), style = SpDesign.label, color = SpStyle.secondary,
-        modifier = Modifier.padding(horizontal = 6.dp).clearAndSetSemantics { contentDescription = result })
-    if (query.isNotEmpty()) SpChromeButton(spS(R.string.sp_clear_search), SpGlyph.CLOSE) {
-        update("")
-        focus.requestFocus()
-    }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-}
-
-@Composable
-private fun MaterialTile(
-    item: BrowserItem,
-    sheet: Boolean,
-    stacked: Boolean,
-    artWidth: Dp,
-    photo: ImageBitmap?,
-    detail: String,
-    active: Boolean,
-    favorite: Boolean,
-    enabled: Boolean,
-    modifier: Modifier,
-    onFavorite: (() -> Unit)?,
-    onInfo: (() -> Unit)?,
-    onPick: () -> Unit,
-) {
-    val press = remember { MutableInteractionSource() }
-    val studioTouch = rememberSpHaptics()
-    val action = spS(if (favorite) R.string.sp_remove_favorite else R.string.sp_add_favorite)
-    val description = spS(R.string.sp_item_desc, item.title, detail)
-    val proofLabel = if (photo != null) spS(R.string.studio_photo_proof) else null
-    // The complete negative/positive, speed and illuminant are always spoken. Use a
-    // shorter second line for colour negatives when the artwork occupies a grid cell.
-    val stock = item.stock
-    val metadata = if (sheet && stock != null && stock.isFilm && !stock.isMonochrome && !stock.isPositive && !stock.isExperimental) {
-        listOfNotNull(stock.speedLabel, stock.balanceLabel(item.entry)).joinToString(" · ").ifEmpty { detail }
-    } else detail
-    val target = Modifier.fillMaxWidth()
-        .combinedClickable(
-            interactionSource = press, indication = null, enabled = enabled, role = Role.RadioButton,
-            onLongClickLabel = if (onFavorite != null) action else null, onLongClick = onFavorite,
-            onClick = {
-                if (!active && enabled) {
-                    studioTouch.select()
-                    onPick()
-                }
-            },
-        )
-        .semantics {
-            contentDescription = description
-            selected = active
-            if (proofLabel != null) stateDescription = proofLabel
-        }
-        .testTag("material." + item.key)
-    val cover: @Composable () -> Unit = {
-        val artwork = if (sheet) Modifier.fillMaxWidth() else Modifier.width(artWidth)
-        Box(artwork.aspectRatio(SpDesign.materialArtworkAspect)) {
-            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp))) {
-                SpCover(item.cover, item.glyph, Modifier.fillMaxSize(), reqWidth = artWidth)
-                if (photo != null) SpContactProof(photo)
-            }
-            // Put the tick in the frame, not over the first letters of a
-            // manufacturer. The same corner works on a stacked large-type card.
-            SelectedMark(active, Modifier.align(Alignment.TopStart).offset(x = (-7).dp, y = (-7).dp))
-        }
-    }
-    val title: @Composable () -> Unit = {
-        Text(
-            item.title, style = SpDesign.sectionTitle.copy(lineBreak = LineBreak.Heading, lineHeight = 18.sp), color = if (enabled) SpStyle.primary else SpStyle.secondary,
-            maxLines = 3, overflow = TextOverflow.Ellipsis,
-        )
-    }
-    val details: @Composable () -> Unit = {
-        // The LAB cover already identifies the section. Keep the grade and
-        // material on separate lines rather than breaking a word in the
-        // middle. TalkBack still receives the full localized description.
-        val grade = if ((sheet || stacked) && enabled && stock?.isExperimental == true) stock.evidence() else null
-        if (grade != null && stock != null) {
-            val medium = listOfNotNull(stock.mediumLabel(item.entry), stock.balanceLabel(item.entry))
-            Text(grade, style = SpDesign.help, color = SpStyle.accent)
-            Text(medium.joinToString(" · "), style = SpDesign.help, color = SpStyle.secondary)
-        } else {
-            Text(metadata, style = SpDesign.help.copy(lineBreak = LineBreak.Heading), color = SpStyle.secondary)
-        }
-    }
-
-    Column(modifier.fillMaxWidth().spPressFeedback(press, enabled, .98f).spBrowserSelectionAnimated(active)) {
-      // Grid actions sit below the artwork; in a list the rail sits beside the metadata.
-      // No badge covers the printed label. The horizontal grid footer shares space with the star.
-        val star: @Composable () -> Unit = {
-            if (onFavorite != null) {
-                val label = spS(R.string.sp_item_desc, action, item.title)
-                Box(
-                    Modifier.size(SpDesign.hitSize).testTag("favorite." + item.key)
-                        .semantics { contentDescription = label; toggleableState = ToggleableState(favorite) }
-                        .spPressable(enabled = enabled, onClick = onFavorite),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SpGlyphIcon(
-                        if (favorite) SpGlyph.STAR_FILL else SpGlyph.STAR,
-                        if (!enabled) SpStyle.muted else if (favorite) SpStyle.accent else SpStyle.secondary,
-                        Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-      Box(Modifier.fillMaxWidth().then(if (onInfo != null && !sheet) Modifier.heightIn(min = SpDesign.hitSize * 2) else Modifier)) {
-        Column(
-            target.padding(8.dp).clearAndSetSemantics {},
-            verticalArrangement = Arrangement.spacedBy(if (sheet) 8.dp else 4.dp),
-        ) {
-            when {
-                sheet -> {
-                    cover()
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                            .padding(start = 2.dp, end = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-                    ) {
-                        title()
-                        details()
-                    }
-                }
-                stacked -> {
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(end = if (onFavorite != null) 42.dp else 0.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { title() }
-                    Row(Modifier.padding(end = if (onInfo != null) 42.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        cover()
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { details() }
-                    }
-                }
-                else -> Row(
-                    Modifier.fillMaxWidth().padding(end = if (onFavorite != null) 42.dp else 0.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    cover()
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        title()
-                        details()
-                    }
-                }
-            }
-        }
-        if (!sheet) {
-            Column(Modifier.align(Alignment.CenterEnd), horizontalAlignment = Alignment.CenterHorizontally) {
-                star()
-                if (stock != null && onInfo != null) StockNoteButton(stock, onClick = onInfo)
-            }
-        }
-      }
-      if (sheet && (onInfo != null || onFavorite != null)) {
-          Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-              horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-              if (stock != null && onInfo != null) StockNoteButton(stock, onClick = onInfo) else Spacer(Modifier.size(SpDesign.hitSize))
-              star()
-          }
-      }
-    }
-}
-
-@Composable
-private fun SelectedMark(active: Boolean, modifier: Modifier) {
-    SpPopIn(active, modifier) {
-        Box(Modifier.size(15.dp).background(SpStyle.accent, CircleShape), contentAlignment = Alignment.Center) {
-            SpGlyphIcon(SpGlyph.CHECK, SpStyle.ink, Modifier.size(11.dp))
         }
     }
 }

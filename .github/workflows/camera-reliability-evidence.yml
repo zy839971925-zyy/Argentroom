@@ -2,9 +2,22 @@
 # Development only: no secrets, release, formal APK signing, or repository writes.
 name: Camera original and gallery transaction evidence
 on:
-  push:
-    branches: ['product/camera-reliability-next', 'research/camera-indoor-calibration', 'research/camera-portable-project', 'research/capture-safe-look-sync', 'research/android-camera-quality-refresh', 'research/proxy-identity-app-proof', 'research/editor-live-source-revision', 'research/dng-calibration-receipt']
   workflow_dispatch:
+    inputs:
+      evidence:
+        description: Case group to run against the selected Git revision
+        type: choice
+        required: true
+        default: transactions
+        options:
+          - transactions
+          - jpeg-source-identity
+          - editor-save
+          - dng-receipts
+          - capture-quality
+          - portable-original
+          - look-sync
+          - indoor-color
 permissions:
   contents: read
 concurrency:
@@ -12,9 +25,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   camera-host:
-    if: github.repository == 'zy839971925-zyy/Argentroom' && (github.ref == 'refs/heads/product/camera-reliability-next' || github.ref == 'refs/heads/research/camera-indoor-calibration' || github.ref == 'refs/heads/research/camera-portable-project' || github.ref == 'refs/heads/research/capture-safe-look-sync' || github.ref == 'refs/heads/research/android-camera-quality-refresh' || github.ref == 'refs/heads/research/proxy-identity-app-proof' || github.ref == 'refs/heads/research/editor-live-source-revision' || github.ref == 'refs/heads/research/dng-calibration-receipt')
+    if: github.repository == 'zy839971925-zyy/Argentroom'
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (github.ref == 'refs/heads/research/proxy-identity-app-proof' || github.ref == 'refs/heads/research/editor-live-source-revision') && 50 || 30 }}
+    timeout-minutes: ${{ (inputs.evidence == 'jpeg-source-identity' || inputs.evidence == 'editor-save') && 50 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -71,11 +84,12 @@ jobs:
           key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
       - name: Compile and run affected storage, export and camera UI contracts
         env:
+          EVIDENCE: ${{ inputs.evidence }}
           ARGENTROOM_DESK_PROOFS: '1'
           ARGENTROOM_STUDIO_PROOFS: '1'
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/research/proxy-identity-app-proof || "$GITHUB_REF" == refs/heads/research/editor-live-source-revision ]]; then
+          if [[ "$EVIDENCE" == jpeg-source-identity || "$EVIDENCE" == editor-save ]]; then
             export ARGENTROOM_JPEG_SOURCE_CONTRACT="$RUNNER_TEMP/argentroom-gallery-jpeg"
             mkdir -p "$ARGENTROOM_JPEG_SOURCE_CONTRACT"
             proof="$GITHUB_WORKSPACE/app/build/reports/jpeg-source-contract"
@@ -93,7 +107,7 @@ jobs:
             export ARGENTROOM_JPEG_HOST_ENGINE_ASSETS="$GITHUB_WORKSPACE/engine/spektra-core/src/main/assets/spektra"
             export ARGENTROOM_JPEG_SOURCE_EVIDENCE="$proof/gallery-roundtrip.log"
             export LD_LIBRARY_PATH="$host${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-            if [[ "$GITHUB_REF" == refs/heads/research/editor-live-source-revision ]]; then
+            if [[ "$EVIDENCE" == editor-save ]]; then
               ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
                 --tests '*ActualGalleryJpegRoundTripTest' --tests '*EditorSourceRevisionGateTest' \
                 --tests '*EditorColdSaveReadinessUiTest' --tests '*EditorSaveEntryUiTest' --stacktrace
@@ -101,7 +115,7 @@ jobs:
               ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
                 --tests '*ActualGalleryJpegRoundTripTest' --stacktrace
             fi
-          elif [[ "$GITHUB_REF" == refs/heads/research/dng-calibration-receipt ]]; then
+          elif [[ "$EVIDENCE" == dng-receipts ]]; then
             export ARGENTROOM_DNG_CALIBRATION_FIXTURES="$RUNNER_TEMP/dng-calibration-public"
             export ARGENTROOM_CAPTURE_EVIDENCE_PROOFS=1
             mkdir -p "$ARGENTROOM_DNG_CALIBRATION_FIXTURES"
@@ -114,7 +128,7 @@ jobs:
             ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
               --tests '*DngInputCalibrationTest' --tests '*CameraCaptureEvidenceTest' \
               --tests '*CameraCaptureReportUiTest' --tests '*CameraRawRegressionTest' --stacktrace
-          elif [[ "$GITHUB_REF" == refs/heads/research/android-camera-quality-refresh ]]; then
+          elif [[ "$EVIDENCE" == capture-quality ]]; then
             ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
               --tests '*CameraRawRegressionTest' --tests '*SpCameraCaptureResultTest' \
               --tests '*CameraCaptureQualityTest' --tests '*SpCameraSessionPolicyTest' \
@@ -122,7 +136,7 @@ jobs:
               --tests '*CameraCaptureEvidenceTest' --tests '*CameraSourceChoiceUiTest' \
               --tests '*SpCameraCaptureFilesTest' --tests '*MaxRawPolicyTest' \
               --tests '*CameraGalleryPreviewTest' --stacktrace
-          elif [[ "$GITHUB_REF" == refs/heads/research/camera-portable-project ]]; then
+          elif [[ "$EVIDENCE" == portable-original ]]; then
             # Actual CC0 iPhone XS Bayer sensor source from raw.pixls.us.
             mkdir -p "$RUNNER_TEMP/portable-dng" "$GITHUB_WORKSPACE/app/build/reports/desk-proofs"
             export ARGENTROOM_PROJECT_DNG="$RUNNER_TEMP/portable-dng/iphone_xs.dng"
@@ -133,9 +147,9 @@ jobs:
               --tests '*CameraPortableProjectTest' --tests '*CameraOriginalArchiveTest' \
               --tests '*CameraOriginalContinuityTest' --tests '*CameraPrintLedgerTest' \
               --tests '*SpCameraCaptureFilesTest' --tests '*GalleryEntrySemanticsUiTest' --stacktrace
-          elif [[ "$GITHUB_REF" == refs/heads/research/capture-safe-look-sync ]]; then
+          elif [[ "$EVIDENCE" == look-sync ]]; then
             ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest               --tests '*LookSyncTest' --tests '*CameraSafeLookRepositoryTest'               --tests '*LibraryViewModelTest' --tests '*RecipeOperationGateTest'               --tests '*RecipeDocumentCodecTest' --stacktrace
-          elif [[ "$GITHUB_REF" == refs/heads/research/camera-indoor-calibration ]]; then
+          elif [[ "$EVIDENCE" == indoor-color ]]; then
             ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
               --tests '*CameraOutputRecipesUiTest' --tests '*CameraShotSettingsTest' \
               --tests '*FilmPreviewPolicyTest' --tests '*CameraOriginalContinuityTest' \
@@ -151,6 +165,10 @@ jobs:
             --tests '*GalleryEntrySemanticsUiTest' --tests '*CameraOutputRecipesUiTest' \
             --tests '*MaxRawPolicyTest' --tests '*MaximumDngContractTest' --tests '*SpCameraSessionPolicyTest' --stacktrace
           fi
+      - name: Count actual executed cases and record pinned sources
+        if: always()
+        shell: bash
+        run: python3 tools/qa/android_suite.py report app/build/test-results/testDebugUnitTest | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload actual host results and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -165,7 +183,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   dng-color-host:
-    if: github.repository == 'zy839971925-zyy/Argentroom' && github.ref == 'refs/heads/research/camera-indoor-calibration'
+    if: github.repository == 'zy839971925-zyy/Argentroom' && inputs.evidence == 'indoor-color'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

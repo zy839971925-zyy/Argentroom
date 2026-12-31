@@ -1,20 +1,14 @@
-# Argentroom automation
+# Actions: which workflow should I use?
 
-| Workflow | Start | Result |
-| --- | --- | --- |
-| [Build](build.yml) | Pull request, push to main, manual | Test-signed optimized APK for ARM64. Not a Release. |
-| [CI](ci.yml) | Manual | Host parity on two compiler settings, software Vulkan, offline contracts, JVM tests, Android 35 smoke. No publication. |
-| [Release](release.yml) | Manual on the official `main` branch | Default: unsigned preflight only. `sign_only` signs and verifies the exact candidate, then retains its public asset set as a short-lived Actions artifact; the owner can publish it through the authenticated GitHub CLI without a separate publication token. `publish` uses the protected in-workflow publisher. |
+| Task | Entry point |
+|---|---|
+| Build Android from a PR or main | `build.yml` |
+| Independently qualify a revision (JVM, native, Vulkan, emulator) | `ci.yml` |
+| Investigate camera behavior on an emulator | `camera-reliability-evidence.yml` (host evidence), then `v2-camera-avd-smoke.yml` (emulated hardware only) |
+| Validate an Apple / OpenHarmony preview | `unified-apple-native.yml` / `unified-openharmony-native.yml` |
+| Prepare and sign a stable APK | The active, version-bound release workflow. For the 2.0.4 line: `v204-build-only.yml`. Protected signing, retained artifact identity and checks must still pass. `release.yml` is the full qualification pipeline. |
 
-The repository retains the generic full-qualification [Release](release.yml) workflow as a
-maintenance/reference route. Current official per-version distribution uses a separately
-reviewed exact-source version binding, the protected original production signer, and a
-single APK; see [release checklist](../../docs/RELEASE_CHECKLIST.md) and the
-[actual previous official run](https://github.com/zy839971925-zyy/Argentroom/actions/runs/52189431994).
-Never reuse an old version workflow for a new release. Never upload a test APK as a stable release. Never commit production signing files.
-Historical version-locked 1.4.6/1.4.7 research recipes are archived in their respective source revisions. Current native, camera and V2 research evidence workflows remain available, alongside the regular qualification and official release workflows.
-The Gradle wrapper, action commits and Android tool versions are pinned. Changes to those pins
-need review together with the [source checks](../../tools/ci/source_checks.sh).
+Completed one-off Android branch proofs and past version-specific signing buttons are **not current release entry points**. Their exact workflow definitions remain readable at [the 2.0.4 source snapshot](https://github.com/zy839971925-zyy/Argentroom/tree/e451baf7e88228addf429b8f8475431132105d35/.github/workflows). For example, use `git show e451baf7:.github/workflows/v203-build-only.yml` to inspect how an earlier release was built. The cleanup does not change a previous artifact, tag or test receipt.
 
 ## Evidence boundaries
 

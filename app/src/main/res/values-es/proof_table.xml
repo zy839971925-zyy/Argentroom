@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proof_table">Mesa de pruebas</string>
+    <string name="proof_table_screen_proofs">Pruebas de pantalla de esta edición, no copias a resolución completa</string>
+    <string name="proof_table_use">Usar esta película</string>
+</resources>

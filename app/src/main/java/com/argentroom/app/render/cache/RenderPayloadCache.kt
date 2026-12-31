@@ -40,14 +40,24 @@ private const val PAYLOAD_IO_WINDOW = 4 shl 20
 private inline fun ByteBuffer.transferPayload(
     isCancelled: () -> Boolean,
     transfer: (ByteBuffer) -> Int,
-) {
+): Long {
+    val crc = PayloadIntegrity()
+    val window = duplicate()
     val end = limit()
     while (position() < end) {
         if (isCancelled()) throw CancellationException("render payload transfer cancelled")
-        limit(position() + minOf(end - position(), PAYLOAD_IO_WINDOW))
+        val start = position()
+        limit(start + minOf(end - start, PAYLOAD_IO_WINDOW))
         if (transfer(this) <= 0) throw java.io.IOException("render payload transfer was incomplete")
+        // Channels may transfer less than the requested window. Hash only bytes actually
+        // read/written and never change the position owned by FileChannel or the caller.
+        window.clear()
+        window.position(start)
+        window.limit(position())
+        crc.add(window)
     }
     if (isCancelled()) throw CancellationException("render payload transfer cancelled")
+    return crc.value
 }
 
 /**
@@ -124,6 +134,7 @@ internal class RenderPayloadCache(
         val height: Int,
         val bytes: Long,
         val colorSpace: ColorSpace,
+        val checksum: Long,
     )
 
     /**
@@ -156,7 +167,8 @@ internal class RenderPayloadCache(
         }
         val colorSpace = runCatching { ColorSpace.valueOf(meta.optString("color_space")) }
             .getOrNull() ?: return null
-        return PayloadHeader(width, height, bytes, colorSpace)
+        val checksum = meta.payloadChecksum("rgb_crc32") ?: return null
+        return PayloadHeader(width, height, bytes, colorSpace, checksum)
     }
 
     private fun read(key: String, isCancelled: () -> Boolean): SimResult? {
@@ -172,10 +184,11 @@ internal class RenderPayloadCache(
             val target = owned.data.duplicate().order(ByteOrder.nativeOrder())
             target.position(0)
             target.limit(bytes.toInt())
-            java.io.RandomAccessFile(payloadFile, "r").use { file ->
+            val actual = java.io.RandomAccessFile(payloadFile, "r").use { file ->
                 val channel: FileChannel = file.channel
                 target.transferPayload(isCancelled) { channel.read(it) }
             }
+            check(actual == header.checksum) { "render payload integrity mismatch" }
             return SimResult.fromExternalBuffer(owned.data, header.width, header.height, header.colorSpace) {
                 owned.release()
             }
@@ -250,7 +263,7 @@ internal class RenderPayloadCache(
                 RenderStorageBudget.fits(payloadBytes + bytes, free)
         }
         val staging = File(root, "payload.tmp")
-        result.acquireDataLease().use { lease ->
+        val checksum = result.acquireDataLease().use { lease ->
             val source = lease.data.duplicate().order(ByteOrder.nativeOrder())
             source.position(0)
             source.limit(payloadBytes.toInt())
@@ -277,21 +290,15 @@ internal class RenderPayloadCache(
             .put("width", result.width)
             .put("height", result.height)
             .put("bytes", payloadBytes)
+            .put("rgb_crc32", checksum)
             .put("color_space", result.colorSpace.name)
         // The Ultra HDR scene tap needs the DECODE, which a restored payload no longer has, so it
         // is stored with the render it belongs to. Optional: a payload without it is still valid.
-        if (admittedScene != null && runCatching { writeScene(admittedScene) }.getOrDefault(false)) {
-            meta.put("scene_width", admittedScene.width).put("scene_height", admittedScene.height)
+        if (admittedScene != null) runCatching { SceneCacheIO.write(sceneFile, admittedScene.y) }.getOrNull()?.let {
+            meta.put("scene_width", admittedScene.width).put("scene_height", admittedScene.height).put("scene_crc32", it)
         }
         metaFile.writeText(meta.toString())
         metaMemo = null
-        return true
-    }
-
-    private fun writeScene(scene: SceneLuma): Boolean {
-        val buf = ByteBuffer.allocate(scene.y.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        buf.asFloatBuffer().put(scene.y)
-        java.io.FileOutputStream(sceneFile).use { it.write(buf.array()) }
         return true
     }
 
@@ -312,8 +319,8 @@ internal class RenderPayloadCache(
             val rgb = meta.optLong("bytes", -1L)
             if (rgb !in 1..RenderStorageBudget.MAX_BYTES ||
                 bytes > RenderStorageBudget.MAX_BYTES - rgb || sceneFile.length() != bytes) return@runCatching null
-            val y = FloatArray(w * h)
-            ByteBuffer.wrap(sceneFile.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(y)
+            val expected = meta.payloadChecksum("scene_crc32") ?: return@runCatching null
+            val y = SceneCacheIO.read(sceneFile, w * h, expected) ?: return@runCatching null
             SceneLuma(w, h, y)
         }.getOrNull()
     }

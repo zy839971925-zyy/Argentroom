@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proof_table">인화 비교대</string>
+    <string name="proof_table_screen_proofs">현재 편집의 화면용 미리보기이며 원본 해상도 인화가 아닙니다</string>
+    <string name="proof_table_use">이 필름 사용</string>
+</resources>

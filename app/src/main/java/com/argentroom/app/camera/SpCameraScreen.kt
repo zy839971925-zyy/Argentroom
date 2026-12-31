@@ -32,7 +32,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaActionSound
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
@@ -634,68 +633,44 @@ private fun SpCameraContent(
         // contradictory *optional catalogue* must not veto an actual bound
         // logical RAW+JPEG session. A physical child is still a different
         // DngCreator calibration contract.
-        val cameraXRaw=runCatching {
-            ImageCapture.OUTPUT_FORMAT_RAW_JPEG in
-                ImageCapture.getImageCaptureCapabilities(prov.getCameraInfo(selector)).supportedOutputFormats
-        }.getOrDefault(false)
-        val rawCapable=ordinaryRawCandidate(useFront,selectedHardware?.physicalId!=null,cameraXRaw)
-        rawSupported = rawCapable
-        var bindRefused = (basicPreview||compatibleOptic)&&rawCapable&&prefersRaw&&!quick
-        var analysis: androidx.camera.core.ImageAnalysis? = null
-        var boundMeter: MeterSampleHandoff<MeterSample>? = null
-        meterRefused = (basicPreview||compatibleOptic)&&monitor
-        fun bind(c: ImageCapture): Result<Camera> {
-            // Optional analysis must never downgrade RAW or prevent capture.
-            if (monitor && !meterRefused) {
-                val result = runCatching {
-                    val delivery = MeterSampleHandoff<MeterSample>(
-                        schedule = { work -> observationsUi.post { work() } },
-                        publish = { sample -> if (!SpCameraIntake.state.value.busy) samples.value = sample },
-                    )
-                    boundMeter = delivery
-                    meterDelivery = delivery
-                    val meter = meterStream(useFront, delivery,selectedHardware?.physicalId,child?.analysisSizes.orEmpty())
-                    analysis = meter
-                    prov.bindToLifecycle(lifecycleOwner, selector, preview, c, meter)
-                }
-                if (result.isSuccess) return result
-                boundMeter?.close()
-                if (meterDelivery === boundMeter) meterDelivery = null
-                boundMeter = null
-                analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
-                analysis = null
-                meterRefused = true
-                runCatching { prov.unbind(preview, c) }
-                Diag.w("camera meter stream refused; preserving capture format")
-            }
-            return runCatching { prov.bindToLifecycle(lifecycleOwner, selector, preview, c) }
-        }
-        val primary = runCatching { still.build(!basicPreview&&!compatibleOptic&&rawCapable && prefersRaw && !quick) }.getOrNull()
-        val fallback = if (primary == null && !basicPreview&&!compatibleOptic&&rawCapable && prefersRaw && !quick) {
-            bindRefused = true
-            runCatching { still.build(false) }.getOrNull()
-        } else null
-        var capture = primary ?: fallback ?: run {
+        val reportedFormats = runCatching {
+            ImageCapture.getImageCaptureCapabilities(prov.getCameraInfo(selector)).supportedOutputFormats
+        }.onFailure { Diag.w("optic format query unavailable generation=$previewEpoch error=${it.javaClass.simpleName}") }
+            .getOrNull()
+        val rawReport = reportedRawJpeg(reportedFormats, ImageCapture.OUTPUT_FORMAT_JPEG, ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
+        val allowRaw = attemptFinderRaw(useFront, selectedHardware?.physicalId != null, rawReport)
+        val requestFinderRaw = allowRaw && prefersRaw && !quick && !basicPreview && !compatibleOptic
+        meterRefused = (basicPreview || compatibleOptic) && monitor
+        val meterBinding = FinderMeterBinding(
+            prov, lifecycleOwner, selector, preview, monitor && !meterRefused,
+            createMailbox = {
+                MeterSampleHandoff<MeterSample>(
+                    schedule = { work -> observationsUi.post { work() } },
+                    publish = { sample -> if (!SpCameraIntake.state.value.busy) samples.value = sample },
+                ).also { meterDelivery = it }
+            },
+            createAnalyzer = { delivery -> meterStream(useFront, delivery, selectedHardware?.physicalId, child?.analysisSizes.orEmpty()) },
+            onRelease = { if (meterDelivery === it) meterDelivery = null },
+            onRefused = { meterRefused = true },
+        )
+        val negotiated = bindFinderFormat(
+            requestFinderRaw, still::build, meterBinding::bind,
+            unbindRejected = { rejected -> runCatching { prov.unbind(preview, rejected) }; Unit },
+            reportRawRefusal = { error ->
+                Diag.w("optic RAW+JPEG setup refused generation=$previewEpoch reported=$rawReport error=${error.javaClass.simpleName}; negotiating JPEG finder")
+            },
+        )
+        val capture = negotiated.capture ?: run {
+            meterBinding.close()
             cameraIssue = true
             opticBindingFailed()
             return@DisposableEffect onDispose { closeOptics() }
         }
-        var bound = bind(capture)
-        if (bound.isFailure && capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
-            // Advertised but refused with this preview/resolution: shoot JPEG rather than nothing,
-            // while keeping `rawSupported` intact so the format entry isn't lost for the session.
-            Diag.w("camera: RAW+JPEG bind refused (${bound.exceptionOrNull()?.javaClass?.simpleName}); JPEG only")
-            bindRefused = true
-            runCatching { prov.unbind(preview, capture) }
-            capture = runCatching { still.build(false) }.getOrNull() ?: run {
-                cameraIssue = true
-                opticBindingFailed()
-                return@DisposableEffect onDispose { closeOptics() }
-            }
-            bound = bind(capture)
-        }
-        rawBindRefused = bindRefused
+        val bound = negotiated.camera
         val cam = bound.getOrNull()
+        val actualDual = cam != null && capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+        rawSupported = (allowRaw && rawReport == true) || actualDual
+        rawBindRefused = negotiated.rawRefused || ((basicPreview || compatibleOptic) && allowRaw && prefersRaw && !quick)
         if (cam != null) {
             val prevRes = preview.resolutionInfo?.resolution
             val capRes = capture.resolutionInfo?.resolution
@@ -734,11 +709,9 @@ private fun SpCameraContent(
             nativePreviewEpoch.incrementAndGet()
             nativePreview.set(null)
             previewUseCase.compareAndSet(preview,null)
-            boundMeter?.close()
-            if (meterDelivery === boundMeter) meterDelivery = null
+            meterBinding.close()
             samples.value = null
             observers.close()
-            analysis?.let { it.clearAnalyzer(); runCatching { prov.unbind(it) } }
             NativeOpticOwnership.expectCameraXClose(cam)
             runCatching { prov.unbind(preview, capture) }
             NativeOpticOwnership.cameraXUnbound(cameraXOwner)
@@ -781,55 +754,8 @@ private fun SpCameraContent(
     val developing = shots.count { it.phase.inProgress }
     val drive by SpCameraIntake.state.collectAsStateWithLifecycle()
     val feedback = remember { CameraFeedback() }
-    var informedFallback by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(latest?.id, latest?.phase, latest?.captureReport, latest?.meterUnavailable, drive.shotId) {
-        val shot = latest ?: return@LaunchedEffect
-        val report = shot.captureReport
-        val jpegFallback=report?.input==CaptureActualInput.JPEG&&report.fallback!=CaptureFallback.NONE
-        if(shot.id==drive.shotId&&informedFallback!=shot.id&&shot.phase==SpShotPhase.DONE&&(jpegFallback||shot.meterUnavailable)){
-            informedFallback=shot.id
-            feedback.say(when {
-                jpegFallback&&shot.meterUnavailable->R.string.camera_compat_both_saved
-                jpegFallback->R.string.camera_compat_jpeg_saved
-                else->R.string.camera_compat_meter_saved
-            })
-        }
-    }
-
-    var observedMaxNotice by remember { mutableStateOf(maxNotice?.first) }
-    LaunchedEffect(maxNotice) {
-        val notice = maxNotice ?: return@LaunchedEffect
-        if (notice.first == observedMaxNotice) return@LaunchedEffect
-        observedMaxNotice = notice.first
-        feedback.say(when (notice.second) {
-            "saved" -> R.string.camera_max_raw_saved
-            "retained" -> R.string.camera_max_raw_retained
-            "exposure_unconfirmed_retained" -> R.string.camera_native_raw_ev_retained
-            "exposure_unavailable" -> R.string.camera_native_raw_ev_unavailable
-            "waiting_close" -> R.string.camera_max_raw_waiting
-            else -> R.string.camera_max_raw_failed
-        })
-        if (notice.second != "saved" && notice.second != "waiting_close") {
-            selectedMaxRaw=null
-        }
-    }
-    var observedNormalNotice by remember{mutableStateOf(normalNotice?.first)}
-    LaunchedEffect(normalNotice){
-        val notice=normalNotice?:return@LaunchedEffect
-        if(notice.first==observedNormalNotice)return@LaunchedEffect
-        observedNormalNotice=notice.first
-        feedback.say(when(notice.second){
-            "night_saved"->R.string.camera_night_raw_saved
-            "night_no_frame"->R.string.camera_night_no_frame
-            "night_originals_retained"->R.string.camera_night_raw_retained
-            "saved"->R.string.camera_native_raw_saved
-            "retained"->R.string.camera_max_raw_retained
-            "exposure_unconfirmed_retained" -> R.string.camera_native_raw_ev_retained
-            "exposure_unavailable" -> R.string.camera_native_raw_ev_unavailable
-            "waiting_close"->R.string.camera_max_raw_waiting
-            "memory","storage"->R.string.camera_native_raw_resource
-            else->R.string.camera_native_raw_failed
-        })
+    ObserveCameraDevelopmentNotices(latest, drive.shotId, maxNotice, normalNotice, feedback) {
+        selectedMaxRaw = null
     }
     LaunchedEffect(maxBusy, normalNotice, sameFinderAttempt) {
         val attempt = sameFinderAttempt ?: return@LaunchedEffect
@@ -997,8 +923,7 @@ private fun SpCameraContent(
     }
     val issue = cameraIssue || delayedPreview || streamConfigRejected || opticExhausted
     var timer by remember { mutableStateOf(ShotDelay.NOW) }
-    var countdown by remember { mutableIntStateOf(0) }
-    var scheduled by remember { mutableStateOf<CameraSaveChoice?>(null) }
+    val shutterTimer = remember { CameraShutterTimer<CameraLens>() }
     var filmsOpen by remember { mutableStateOf(false) }
     var draggingEv by remember { mutableStateOf(false) }
     var finder by remember { mutableStateOf(Rect.Zero) }
@@ -1006,7 +931,7 @@ private fun SpCameraContent(
     var origin by remember { mutableStateOf(Offset.Zero) }
     val film = films.firstOrNull { it.id == filmId }
     val busy = drive.busy || maxBusy
-    val armed = scheduled != null
+    val armed = shutterTimer.ticket != null
     val ordinarySession=(!nativeRawMode&&!freshRawMode&&!nightRawMode&&effectiveMaxRaw==null)||!rawRequested
     fun enterBasicFinder(){
         if(!ordinarySession||!resumed||busy||armed||SpCameraIntake.state.value.busy||MaxRawRuntime.busy.value)return
@@ -1301,7 +1226,7 @@ private fun SpCameraContent(
     // Camera2 for a conflicting report, invalid size or failed negotiation.
     val pinned=selectedHardware?.takeIf { it.physicalId!=null && !it.front }
     val actualSize=imageCapture?.resolutionInfo?.resolution
-    val wrongSize=pinned!=null && actualSize!=null && pinned.jpegSizes.isNotEmpty() && actualSize !in pinned.jpegSizes
+    val wrongSize=pinned!=null && conflictsWithPhysicalSizes(actualSize,pinned.jpegSizes,pinned.jpegStreamMapReadable)
     val mismatch=selectedPhysicalProof==PhysicalLensProof.CONTRADICTED || wrongSize
     val suspect=pinned!=null && selectedPhysicalProof==PhysicalLensProof.AWAITING &&
         opticalState?.physicalId?.let{it!=pinned.physicalId}==true
@@ -1323,7 +1248,7 @@ private fun SpCameraContent(
         val seen=actualOpticsWitness()?.observation
         Diag.i("optic observed generation=${nativePreviewEpoch.get()} wanted=${diagnosticOpticId(selectedHardware?.physicalId)} "+
             "reported=${diagnosticOpticId(seen?.physicalId)} receipt=${diagnosticOpticId(seen?.physicalOutputResultId)} "+
-            "focalMm=${seen?.focalMm} proof=${physicalLensProof(selectedHardware,seen)} wrongSize=$wrongSize exhausted=$opticExhausted")
+            "focalMm=${seen?.focalMm} proof=${physicalLensProof(selectedHardware,seen)} jpegMapComplete=${pinned?.jpegStreamMapReadable} wrongSize=$wrongSize exhausted=$opticExhausted")
     }
     LaunchedEffect(checkOptic,adjustable,resumed,imageCapture,opticExhausted,fallbackDismissed){
         if(checkOptic && adjustable && resumed && !fallbackDismissed){
@@ -1359,10 +1284,7 @@ private fun SpCameraContent(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
         reviewing || checking || presetOpen || issue || dial.pending || mismatch || (automatic && !routeReady) || fallbackPrompt || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
     )
-    fun cancelTimer() {
-        scheduled = null
-        countdown = 0
-    }
+    fun cancelTimer() = shutterTimer.cancel()
     fun take(destination: CameraSaveChoice, singleJpeg: Boolean = false) {
         val capture = imageCapture ?: return
         // Accepted JPEG is scoped to the real, currently selected session; RAW preference
@@ -1602,7 +1524,7 @@ private fun SpCameraContent(
     }
     fun shoot() {
         if(formatConsent.open)return
-        if (scheduled != null) {
+        if (shutterTimer.ticket != null) {
             cancelTimer()
             return
         }
@@ -1613,30 +1535,10 @@ private fun SpCameraContent(
         if (timer == ShotDelay.NOW) take(destination) else {
             filmsOpen = false
             studioTouch.select()
-            scheduled = destination
-            countdown = timer.seconds
+            shutterTimer.arm(lens, destination, timer.seconds, SystemClock.elapsedRealtime())
         }
     }
-    val currentTake by rememberUpdatedState<(CameraSaveChoice)->Unit>({ take(it) })
-    LaunchedEffect(scheduled, canShoot, lens) {
-        val destination = scheduled ?: return@LaunchedEffect
-        if (!canShoot || lens == null) {
-            cancelTimer()
-            return@LaunchedEffect
-        }
-        // An elapsed-time deadline, not ten delays accumulating UI jank.
-        val end = SystemClock.elapsedRealtime() + timer.seconds * 1000L
-        while (true) {
-            val left = end - SystemClock.elapsedRealtime()
-            if (left <= 0L) break
-            countdown = ((left + 999L) / 1000).toInt()
-            delay((left - (countdown - 1) * 1000L).coerceIn(1L, 1000L))
-        }
-        if (scheduled == destination) {
-            cancelTimer()
-            currentTake(destination)
-        }
-    }
+    ObserveShutterTimer(shutterTimer, lens, canShoot) { take(it) }
     BackHandler(enabled = latestEditorOwner!=null || presetOpen || reviewing || armed || filmsOpen) {
         if(latestEditorOwner!=null)cancelLatestEditor()
         else if (presetOpen) presetOpen = false
@@ -1645,31 +1547,11 @@ private fun SpCameraContent(
         else if (reviewing) inspecting = false else if (armed) cancelTimer() else filmsOpen = false
     }
 
-    val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
-    DisposableEffect(sound) { onDispose { runCatching { sound?.release() } } }
-    var since by remember { mutableLongStateOf(drive.serial) }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        since = SpCameraIntake.state.value.serial
-        cancelTimer()
-    }
+    val since = ObserveCaptureFeedback(
+        drive, resumed, reduceMotion, latest?.phase?.inProgress == true, feedback,
+        onPause = shutterTimer::cancel,
+    )
     val currentEvent = resumed && drive.serial > since
-    LaunchedEffect(currentEvent, drive.serial, drive.started) {
-        if (currentEvent && drive.started) runCatching { sound?.play(MediaActionSound.SHUTTER_CLICK) }
-    }
-    LaunchedEffect(currentEvent, drive.serial, drive.phase) {
-        if (currentEvent) {
-            when (drive.phase) {
-                SpDrivePhase.FAILED -> feedback.say(cameraFailureLabel(drive.failure))
-                SpDrivePhase.RETAINED -> if(drive.rawUnavailable) feedback.say(R.string.camera_raw_companion_kept)
-                SpDrivePhase.QUEUED -> when{
-                    drive.rawUnavailable->feedback.say(R.string.camera_raw_fallback_print)
-                    reduceMotion&&latest?.phase?.inProgress==true->feedback.say(R.string.camera_drive_contact)
-                    else->Unit
-                }
-                else -> Unit
-            }
-        }
-    }
     val keyFocus = remember { FocusRequester() }
     val keyLatch = remember(session, resumed, streaming, issue, canShoot || armed) { CameraKeyLatch() }
     val accessibility = remember(app) {
@@ -1996,7 +1878,7 @@ private fun SpCameraContent(
                     },
                     onBounds = { finder = it },
                     onRetry = { recoverFinder(true) },
-                    countdown = countdown,
+                    countdown = shutterTimer.remaining,
                     onCancel = { cancelTimer() },
                     curtain = if (currentEvent && drive.started) drive.serial else null,
                     square = square, spotMeter=metering==SpCameraMetering.SPOT_POINT,
@@ -2142,7 +2024,7 @@ private fun SpCameraContent(
                     onClick = { if(waitingLatestEditor)cancelLatestEditor()else openLatestEditor() },
                 )
             },
-            shutter = { Shutter(canShoot || armed, busy, countdown, reduceMotion, ::shoot) },
+            shutter = { Shutter(canShoot || armed, busy, shutterTimer.remaining, reduceMotion, ::shoot) },
             film = {
                 FilmButton(
                     stock = film, filmicLc = filmicLc,
@@ -2294,7 +2176,7 @@ private fun SpCameraContent(
             CameraLightbox(
                 proof, reduceMotion, onClose = { inspecting = false },
                 onEditOriginal = edit@{ reviewed ->
-                    if (!inspecting || !resumed || !attached.get() || scheduled != null ||
+                    if (!inspecting || !resumed || !attached.get() || shutterTimer.ticket != null ||
                         SpCameraIntake.state.value.busy || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                     ) return@edit
                     val current=resolveCameraEditorTarget(CameraReviewAttempts.current.value,SpCameraDevelop.shots.value,previousOriginal)?.shot

@@ -23,12 +23,12 @@ internal fun opticBindAttempts(request:CameraHardwareLens, catalog:List<CameraHa
  * No metadata: allow regular CameraX negotiation. Known disjoint maps:
  * fail this route, not every lens and not ordinary Auto. */
 internal fun opticStreamSizes(offered:List<Size>, child:Set<Size>):List<Size> =
-    if(child.isEmpty()) offered else offered.filter { it in child }
+    orderedPhysicalSizes(offered, child, complete = true)
 
-internal fun opticStreamSelector(sizes:List<Size>):ResolutionSelector {
+internal fun opticStreamSelector(sizes:List<Size>, complete:Boolean = true):ResolutionSelector {
     val allowed=sizes.toSet()
     return ResolutionSelector.Builder().apply {
-        if(allowed.isNotEmpty()) setResolutionFilter { offered, _ -> opticStreamSizes(offered,allowed) }
+        if(allowed.isNotEmpty()) setResolutionFilter { offered, _ -> orderedPhysicalSizes(offered,allowed,complete) }
     }.build()
 }
 

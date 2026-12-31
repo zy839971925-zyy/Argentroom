@@ -291,7 +291,8 @@ internal fun Modifier.spBrowserSelection(selected: Boolean, radius: Dp = SpDesig
 
 /** [spBrowserSelection] whose ring width, ring colour and fill cross-fade on a change (C05). */
 @Composable
-internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp = SpDesign.cardRadius): Modifier {
+internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp = SpDesign.cardRadius,
+    ink: Color = Color.White, accent: Color = SpStyle.accent): Modifier {
     // One timeline read only in draw. An animating stroke must not recompose
     // or re-measure an entire stock row on each frame.
     val reduce = LocalSpReduceMotion.current
@@ -300,12 +301,12 @@ internal fun Modifier.spBrowserSelectionAnimated(selected: Boolean, radius: Dp =
     )
     return this.clip(RoundedCornerShape(radius)).drawWithContent {
         val t = progress.value
-        drawRect(lerp(Color.White.copy(alpha = 0.035f), SpStyle.accent.copy(alpha = 0.06f), t))
+        drawRect(lerp(ink.copy(alpha = 0.035f), accent.copy(alpha = 0.06f), t))
         drawContent()
         val w = (1f + t).dp.toPx()
         if (size.minDimension > w) {
             drawRoundRect(
-                color = lerp(Color.White.copy(alpha = 0.09f), SpStyle.accent, t),
+                color = lerp(ink.copy(alpha = 0.09f), accent, t),
                 topLeft = Offset(w / 2f, w / 2f), size = Size(size.width - w, size.height - w),
                 cornerRadius = CornerRadius((radius.toPx() - w / 2f).coerceAtLeast(0f)), style = Stroke(w),
             )

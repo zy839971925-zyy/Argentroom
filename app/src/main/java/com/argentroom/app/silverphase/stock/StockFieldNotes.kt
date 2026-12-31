@@ -61,7 +61,7 @@ internal object StockFieldNotes {
 @Composable
 internal fun StockNoteButton(stock: SpStock, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val label = stringResource(R.string.stock_note_action, stock.name)
-    val color = SpStyle.secondaryText
+    val color = LocalStockDeskTones.current.secondary
     Box(modifier.size(SpDesign.hitSize).testTag("stock.note." + stock.id)
         .semantics { contentDescription = label }.spPressable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {

@@ -322,3 +322,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+
+### Optional photographic proof table
+
+The default Android APK uses Compose only for this surface. Building the opt-in Flutter
+proof desk adds [Flutter](https://github.com/flutter/flutter) (BSD-3-Clause and its
+bundled notices) and [PrismUI](https://github.com/chen08209/prism_ui/tree/9e728349ffc6c33b910be5fe602f8060d8cdc590)
+(GPL-3.0; additionally Apache/MIT/BSD components identified in the upstream NOTICE).
+The optional Android package includes those PrismUI notices and the Flutter-generated notices.
+See [the module](lab/proof_table/README.md) for build inputs and scope.

@@ -354,44 +354,8 @@ internal fun EditorScreen(
     remember { toolVm.restore(restoredOverlay, restoredTool?.maskIndex ?: 0); true }
     val toolUi by toolVm.uiState.collectAsStateWithLifecycle()
 
-    // The Crop tab's in-progress draft (CropTool.kt), published from the layout below. Leaving
-    // the tab writes it to the recipe in one go, so the history records ONE undo step; an
-    // untouched draft writes nothing. Every way out of the tab goes through here.
-    val cropDraftRef = remember { mutableStateOf<CropDraft?>(null) }
-    // Bumped to throw the pending draft away (Undo while it holds an edit): a key of the draft.
-    var cropDraftEpoch by remember { mutableIntStateOf(0) }
-    // Write a touched draft to the recipe. A saved export no longer shows the photo, so its
-    // result is dropped right here: Share straight after must not send the old file (the
-    // snapshot watcher that normally does this only runs a frame later).
-    fun commitCropDraft(turnClockwise: Boolean = false) {
-        val pending = cropDraftRef.value?.takeIf { it.touched }?.commit()
-        if (!session.commitFraming(pending, turnClockwise)) return
-        cropDraftRef.value = null
-        if (turnClockwise) {
-            // The old decode can complete before Compose sees the new rotation.
-            // Retire its publication immediately; a new revision comes even if
-            // four quick turns coalesce to the previous orientation.
-            publicationGate.invalidate()
-            previewTick++
-        }
-        if (exportVm.current.done) exportVm.onAction(ExportAction.DismissResult)
-    }
-    fun closeCrop() {
-        if (!toolVm.current.cropOpen) return
-        commitCropDraft()
-        cropDraftRef.value = null
-        toolVm.onAction(EditorToolAction.CloseCrop)
-    }
-    // An edit still only in the Crop tab's draft: Undo takes that back before the history.
-    fun discardCropDraft(): Boolean {
-        if (cropDraftRef.value?.touched != true) return false
-        cropDraftRef.value = null
-        cropDraftEpoch++
-        return true
-    }
-    // The Crop item in the bottom bar / rail: open the tab, or leave it when it is open.
-    fun toggleCrop() {
-        if (toolVm.current.cropOpen) closeCrop() else toolVm.onAction(EditorToolAction.OpenCrop)
+    val cropInteraction = remember(session, toolVm, exportVm, screen) {
+        EditorCropInteraction(session, toolVm, exportVm, screen)
     }
 
     // Lightroom's single tap on the photo: everything but the picture gets out of the way
@@ -480,25 +444,10 @@ internal fun EditorScreen(
     // active adjustment category (null = panel closed); hoisted to AppRoot so it
     // survives navigation to Settings/About and back.
     var activeCategory by activeCategoryState
-    // The Crop tab replaces whatever panel was open, and opening or leaving it re-renders the
-    // preview: while it is open the preview is drawn without the engine crop
-    // (EditorPreviewEffects), so the crop frame can sit on the whole photo.
-    val cropOpenNow = toolUi.cropOpen
-    var cropOpenSeen by remember { mutableStateOf(cropOpenNow) }
-    LaunchedEffect(cropOpenNow) {
-        // Only a user opening Crop replaces the panel. A crop restored already-open on the
-        // first composition (cropOpenSeen is seeded from it) must not clear the category
-        // AppRoot seeded from the same checkpoint, or the settle checkpoint persists that
-        // loss as the new tool cursor.
-        if (cropJustOpened(cropOpenSeen, cropOpenNow)) activeCategory = null
-        if (cropOpenNow != cropOpenSeen) {
-            cropOpenSeen = cropOpenNow
-            previewTick++
-        }
-    }
+    ObserveEditorCropTab(toolUi.cropOpen, activeCategoryState, screen)
     // Opening any other tab leaves the Crop tab first, keeping its draft.
     val openCategory: (Category?) -> Unit = { category ->
-        if (category != null) closeCrop()
+        if (category != null) cropInteraction.close()
         activeCategory = category
     }
     // 0..1 while a predictive-back swipe is closing the open panel; drives its shrink.
@@ -605,9 +554,9 @@ internal fun EditorScreen(
     val historyNavigation = EditorHistoryNavigation(
         session, screen.historySheetState,
         exportInFlight = { exportVm.current.inFlight },
-        pendingFrame = { cropDraftRef.value?.takeIf { it.touched }?.commit() },
-        draftTouched = { cropDraftRef.value?.touched == true },
-        discardCropDraft = ::discardCropDraft,
+        pendingFrame = { cropInteraction.frame() },
+        draftTouched = { cropInteraction.touched },
+        discardCropDraft = cropInteraction::discard,
         onDiscardedDraft = { status = ctx.getString(R.string.editor_status_undo) },
         onMove = ::onHistoryMove,
     )
@@ -844,7 +793,7 @@ internal fun EditorScreen(
     ) {
         // A crop draft belongs to the photo on screen: commit it before a new photo (picker,
         // share or launcher shortcut) resets the cursor, so going back keeps the crop.
-        closeCrop()
+        cropInteraction.close()
         sourceAdoption.adoptSource(uri, kind, displayName, readyStatus, probeLabel, ownedCopy)
     }
 
@@ -929,7 +878,7 @@ internal fun EditorScreen(
         },
         adoptIncomingImage = { uri, nameHint, mimeHint, ownedCopy ->
             // Not on an unconfirmed print: dismissing review keeps the prior edit intact.
-            if (nameHint != null && detectSourceKind(nameHint, mimeHint).isStill) closeCrop()
+            if (nameHint != null && detectSourceKind(nameHint, mimeHint).isStill) cropInteraction.close()
             adoptIncomingImage(uri, nameHint, mimeHint, ownedCopy)
         },
         setStatus = { status = it },
@@ -1162,7 +1111,7 @@ internal fun EditorScreen(
     // arrow and the system Back from an explicitly opened camera original.
     fun leaveCurrentPhoto(){
         Diag.i("editor leave: camera origin="+cameraEditorOriginMatches(cameraReturnSource,sourceUri?.toString()))
-        closeCrop()
+        cropInteraction.close()
         checkpointEditorSession()
         flushRecipeBeforeLeaving(state,recipeKey,recipeReady,recipeAccess,defaultsJson,
             rotation,sourceName,hasRecipe,recipeRepo)
@@ -1180,18 +1129,18 @@ internal fun EditorScreen(
         magnifierOpen = magnifierOpen,
         activeCategory = editorWideBackCategory(activeCategory,spNarrow),
         onCloseCategory = { activeCategory = null },
-        onCloseCrop = ::closeCrop,
-        cropDraftPending = cropDraftRef.value?.touched == true,
+        onCloseCrop = cropInteraction::close,
+        cropDraftPending = cropInteraction.touched,
         onBackPressedDispatcher = onBackPressedDispatcher,
         setEditorShortcutHandler = setEditorShortcutHandler,
         editHistory = editHistory,
         doUndo = historyNavigation::undo,
         doRedo = historyNavigation::redo,
         openPhotoPicker = {
-            closeCrop()
+            cropInteraction.close()
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
-        requestExport = { closeCrop(); requestExport() },
+        requestExport = { cropInteraction.close(); requestExport() },
         hasSource = sourceUri != null,
         compareEnabled = comparison.enabled,
         openPhotoInfo = ::openPhotoInfo,
@@ -1347,9 +1296,9 @@ internal fun EditorScreen(
         cropFreePreview?.current(preview, sourceUri?.toString(), sourceKind.name, rotation, state.straightenDegrees)
     } else null
     val cropDraft = cropCanvasBmp?.let {
-        rememberCropDraft(it, state.crop, state.cropCenter, state.cropSize, state.straightenDegrees, cropDraftEpoch)
+        rememberCropDraft(it, state.crop, state.cropCenter, state.cropSize, state.straightenDegrees, cropInteraction.epoch)
     }
-    SideEffect { cropDraftRef.value = if (toolUi.cropOpen) cropDraft else null }
+    SideEffect { cropInteraction.draft = if (toolUi.cropOpen) cropDraft else null }
     // The Frame tab shows the photo with its frame, painted by the export's own renderer.
     val frameCanvasBmp = preview?.takeIf {
         activeCategory == Category.FRAME && !it.isRecycled && !exportOptions.effectiveFrame(state.filmEdge.active).isNone
@@ -1466,10 +1415,6 @@ internal fun EditorScreen(
     val spTool = spToolName?.let { n -> Category.entries.firstOrNull { it.name == n } }
     val spReduceMotion = com.argentroom.app.silverphase.LocalSpReduceMotion.current
     val spPrintIds = remember(printGroups) { printGroups.flatMap { g -> g.options.map { it.id } } }
-    fun spResetCategories(vararg cats: Category) {
-        for (c in cats) categoryDefaults(c)?.let { d -> runCatching { Presets.decode(d, state) } }
-        previewTick++
-    }
     // The host is remembered once (a new object every EditorScreen recomposition made the whole
     // stage panel recompose on every preview render). Values that are plain vals here are read
     // through rememberUpdatedState, so the remembered object always sees the current ones and
@@ -1485,7 +1430,7 @@ internal fun EditorScreen(
             onRotate = {
                 if (sourceUriState.value != null && !sourceState.value.authorizationRequired &&
                     recipeReadyState.value && !exportVm.current.inFlight
-                ) commitCropDraft(turnClockwise = true)
+                ) cropInteraction.commit(turnClockwise = true)
             },
         )
     }
@@ -1559,59 +1504,9 @@ internal fun EditorScreen(
             selectEditorPaper(session.params, stock)
         @Composable override fun ColumnScope.cropControls() { spCropUi(this) }
     } }
-    fun spResetStage(st: com.argentroom.app.silverphase.SpStage) {
-        when (st) {
-            com.argentroom.app.silverphase.SpStage.CAMERA -> spResetCategories(Category.EXPOSURE, Category.RAW_WB, Category.CAMERA_DIFFUSION)
-            com.argentroom.app.silverphase.SpStage.FILM -> spResetCategories(Category.FILM_FORMAT, Category.GRAIN, Category.HALATION)
-            com.argentroom.app.silverphase.SpStage.DEVELOPMENT -> {
-                spUi.resetDevelopment(state, PARAM_DEFAULTS)
-                spResetCategories(Category.COUPLERS)
-            }
-            com.argentroom.app.silverphase.SpStage.PRINT -> {
-                spUi.resetPrint(state, PARAM_DEFAULTS)
-                spResetCategories(Category.PRINT_EXPOSURE, Category.PRINT_COLOR, Category.PREFLASH, Category.ENLARGER)
-            }
-            com.argentroom.app.silverphase.SpStage.OUTPUT -> {
-                spUi.resetOutput(state, PARAM_DEFAULTS)
-                spResetCategories(Category.SCANNER, Category.GLARE)
-            }
-            com.argentroom.app.silverphase.SpStage.GEOMETRY -> {
-                discardCropDraft()
-                state.crop = PARAM_DEFAULTS.crop
-                state.cropCenter = PARAM_DEFAULTS.cropCenter
-                state.cropSize = PARAM_DEFAULTS.cropSize
-                state.straightenDegrees = PARAM_DEFAULTS.straightenDegrees
-                previewTick++
-            }
-            // Only the physical rebate and date stamp. The paper override has its own,
-            // separately named reset (spResetEdgePaper); see stageResetItems below.
-            com.argentroom.app.silverphase.SpStage.FILM_EDGE -> spResetCategories(Category.DATE_STAMP)
-        }
-    }
-    /** Whether "restore this photo's paper" would change anything right now. */
-    fun spEdgePaperDetached(): Boolean {
-        val options = exportVm.current.options
-        val capture = state.cameraOutputFrame ?: return !options.useGlobalFrame
-        val base = cameraFrameBaseline ?: capture
-        return !options.useGlobalFrame || capture != base
-    }
-    /**
-     * Review 1.4.6 #2: restore THIS photo's paper only. An album photo follows the app-wide
-     * default again; a camera negative goes back to the frame it carried when opened. Neither
-     * touches AppSettings.exportFrameSpec or any other photo, and the physical rebate is left
-     * exactly as it is (that has its own reset).
-     */
-    fun spResetEdgePaper() {
-        val options = exportVm.current.options
-        val capture = state.cameraOutputFrame
-        if (capture != null) {
-            val base = cameraFrameBaseline ?: capture
-            state.cameraOutputFrame = base
-            exportVm.onAction(ExportAction.SetOptions(options.copy(border = base.style, frame = base.look, useGlobalFrame = true)))
-        } else {
-            exportVm.onAction(ExportAction.SetOptions(options.copy(useGlobalFrame = true)))
-        }
-        previewTick++
+    val currentPaperBaseline by rememberUpdatedState(cameraFrameBaseline)
+    val resets = remember(state, spUi, cropInteraction, exportVm, previewTickState) {
+        EditorStageResets(state, spUi, cropInteraction, exportVm, { currentPaperBaseline }) { previewTick++ }
     }
     // C05: the export state carries its own percentage. Observe it in the phone status
     // slot only; reading its ticks here would invalidate the entire editor (#270).
@@ -1634,7 +1529,7 @@ internal fun EditorScreen(
         LaunchedEffect(spStage) {
             if (spStage == com.argentroom.app.silverphase.SpStage.GEOMETRY) {
                 if (!toolVm.current.cropOpen) toolVm.onAction(EditorToolAction.OpenCrop)
-            } else closeCrop()
+            } else cropInteraction.close()
         }
         var spCategorySyncPrimed by remember { mutableStateOf(false) }
         // AppRoot's durable restore can arrive after the initial phone
@@ -1648,7 +1543,7 @@ internal fun EditorScreen(
             }
             if (!spCategorySyncPrimed) {
                 // First sync into this layout reconciles with the restored cursor: adopt
-                // the seeded tool directly. openCategory() would closeCrop() first and
+                // the seeded tool directly. openCategory() would cropInteraction.close() first and
                 // discard a restored Crop before the settle checkpoint persists it.
                 spCategorySyncPrimed = true
                 if (activeCategory != want) activeCategory = want
@@ -1677,7 +1572,7 @@ internal fun EditorScreen(
             ),
             onStage = { st -> spMaterials = null; spToolsOpen = false; spToolName = null; spStageId = st.id },
             onClosePanel = { spMaterials = null; spStageId = null },
-            onResetStage = ::spResetStage,
+            onResetStage = resets::stage,
             stageResetItems = { st ->
                 if (st != com.argentroom.app.silverphase.SpStage.FILM_EDGE) null else listOf(
                     com.argentroom.app.silverphase.SpMenuItem(
@@ -1685,10 +1580,10 @@ internal fun EditorScreen(
                             if (state.cameraOutputFrame != null) R.string.sp_reset_paper_capture
                             else R.string.sp_reset_paper_follow,
                         ),
-                        enabled = spEdgePaperDetached(),
-                    ) { spResetEdgePaper() },
+                        enabled = resets.paperDetached(),
+                    ) { resets.paper() },
                     com.argentroom.app.silverphase.SpMenuItem(ctx.getString(R.string.sp_reset_film_gate)) {
-                        spResetStage(com.argentroom.app.silverphase.SpStage.FILM_EDGE)
+                        resets.stage(com.argentroom.app.silverphase.SpStage.FILM_EDGE)
                     },
                 )
             },
@@ -1708,7 +1603,7 @@ internal fun EditorScreen(
             backTitleRes=if(cameraOrigin)R.string.camera_back_to_camera else R.string.sp_back_to_library,
             exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
             exportEnabled = !exportInFlight,
-            onExport = { closeCrop(); requestExport() },
+            onExport = { cropInteraction.close(); requestExport() },
             onMenuOrigin = { spMenuAnchor = it },
             menuItems = {
                 listOf(
@@ -1716,11 +1611,11 @@ internal fun EditorScreen(
                         workspace.select(deskTouch)
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_photos)) {
-                        closeCrop()
+                        cropInteraction.close()
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_import_from_files)) {
-                        closeCrop(); rawPicker.launch(arrayOf("*/*"))
+                        cropInteraction.close(); rawPicker.launch(arrayOf("*/*"))
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_undo), canUndo, divider = true) { historyNavigation.undo() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_redo), canRedo) { historyNavigation.redo() },
@@ -1746,14 +1641,14 @@ internal fun EditorScreen(
                     },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_loupe), hasPhoto) { openMagnifier(0.5f, 0.5f) },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_photo_info), detailsUri != null, divider = true) { openPhotoInfo() },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_share), exportDone && exportLastShare != null) { closeCrop(); requestShare() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_share), exportDone && exportLastShare != null) { cropInteraction.close(); requestShare() },
                     com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_more_tools)) {
                         spStageId = null; spMaterials = null; spToolName = null; spToolsOpen = true
                     },
                 ) + listOfNotNull(
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_settings), divider = true) { closeCrop(); checkpointEditorSession(); onOpenSettings() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_settings), divider = true) { cropInteraction.close(); checkpointEditorSession(); onOpenSettings() },
                     spQuickHelp?.let { qh -> com.argentroom.app.silverphase.SpMenuItem(ctx.getString(R.string.help_menu)) { qh.open() } },
-                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_about)) { closeCrop(); checkpointEditorSession(); onOpenAbout() },
+                    com.argentroom.app.silverphase.SpMenuItem(spS(R.string.sp_about)) { cropInteraction.close(); checkpointEditorSession(); onOpenAbout() },
                 )
             },
             slots = com.argentroom.app.silverphase.SpPhoneSlots(
@@ -1937,23 +1832,23 @@ internal fun EditorScreen(
                 fading = interacting,
                 onOpenSource = {
                     // Open the SAME photo picker the Source panel uses (no app exit).
-                    closeCrop()
+                    cropInteraction.close()
                     photoPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
                 onOpenSettings = {
-                    closeCrop()
+                    cropInteraction.close()
                     checkpointEditorSession()
                     onOpenSettings()
                 },
                 onOpenAbout = {
-                    closeCrop()
+                    cropInteraction.close()
                     checkpointEditorSession()
                     onOpenAbout()
                 },
                 onOpenLibrary = {
-                    closeCrop()
+                    cropInteraction.close()
                     checkpointEditorSession()
                     // Paste edit in the Library reads this photo's recipe.
                     flushRecipeBeforeLeaving(
@@ -1989,9 +1884,9 @@ internal fun EditorScreen(
                 // only defers the tap (see openExportSheetIfAllowed).
                 exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
                 exporting = exportInFlight,
-                onExport = { closeCrop(); requestExport() },
+                onExport = { cropInteraction.close(); requestExport() },
                 exportSaved = exportDone,
-                onShare = { closeCrop(); requestShare() },
+                onShare = { cropInteraction.close(); requestShare() },
             )
         },
         body = { wide, foldingFeature ->
@@ -2014,9 +1909,9 @@ internal fun EditorScreen(
                 panelBackProgress = panelBackProgress,
                 exportVisible = (sourceUri != null || engine != null) && sourceRenderAllowed,
                 exportInFlight = exportInFlight,
-                onExport = { closeCrop(); requestExport() },
-                onShare = { closeCrop(); requestShare() },
-                onOpenCrop = ::toggleCrop,
+                onExport = { cropInteraction.close(); requestExport() },
+                onShare = { cropInteraction.close(); requestShare() },
+                onOpenCrop = cropInteraction::toggle,
                 toolContent = toolContent,
                 previewRegion = previewRegion,
                 cropOpen = toolUi.cropOpen,
@@ -2024,7 +1919,7 @@ internal fun EditorScreen(
                     CropPanelContent(
                         draft = cropDraft,
                         // Keep what was set so far: the rotated frame re-seeds from the recipe.
-                        onRotate = { commitCropDraft(turnClockwise = true) },
+                        onRotate = { cropInteraction.commit(turnClockwise = true) },
                     )
                 },
             )

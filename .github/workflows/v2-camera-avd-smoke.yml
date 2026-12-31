@@ -1,7 +1,5 @@
 name: V2 actual Android virtual-camera shutter
 on:
-  push:
-    branches: ['research/v2-camera-shutter-round3']
   workflow_dispatch:
 permissions:
   contents: read

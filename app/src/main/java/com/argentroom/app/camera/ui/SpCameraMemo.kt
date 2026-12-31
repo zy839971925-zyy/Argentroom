@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.argentroom.app.camera
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -98,7 +104,25 @@ internal fun CameraMemo(asset: String, open: Boolean, enabled: Boolean, rotation
                 }
                 .padding(4.dp).clip(RoundedCornerShape(2.dp)),
         ) {
-            SpCover(asset, SpGlyph.FILM, Modifier.fillMaxSize(), reqWidth = 96.dp)
+            // The selector has already committed the stock. Only the printed memo slips
+            // through the holder; the fixed bezel, viewfinder and shutter remain live.
+            // Start in place on first composition and skip old copy entirely in reduced motion.
+            if (reduce) {
+                SpCover(asset, SpGlyph.FILM, Modifier.fillMaxSize(), reqWidth = 96.dp)
+            } else {
+                AnimatedContent(
+                    targetState = asset,
+                    label = "committedFilmMemo",
+                    transitionSpec = {
+                        (slideInVertically(SpMotion.easeOut(185)) { h -> -(h * 3 / 5) } +
+                            fadeIn(SpMotion.easeOut(105))) togetherWith
+                            (slideOutVertically(SpMotion.easeOut(125)) { h -> h / 2 } +
+                                fadeOut(SpMotion.easeOut(95)))
+                    },
+                ) { printed ->
+                    SpCover(printed, SpGlyph.FILM, Modifier.fillMaxSize(), reqWidth = 96.dp)
+                }
+            }
         }
     }
 }
