@@ -107,7 +107,7 @@ the film/print hashes, print filters, upsampling table and fitted observer
 inputs. Changed renderer code still needs a fresh native export; hashes of
 data files cannot certify an implementation. With the reviewed inputs in
 place, use `python3 tools/quality/stock_pocket.py --write` to pack the table,
-or omit `--write` to verify it. Run `python3 tools/quality/test_stock_pocket.py`
+or omit `--write` to verify it. Run `python3 tools/qa/portable_suite.py --init --pattern test_stock_pocket.py quality`
 to compare every path and exercise stale data. With the scientific environment
 below, use `python3 tools/quality/stock_pocket.py --verify-native` to regenerate
 the matched and per-path statistics from **the same** probe outputs, including

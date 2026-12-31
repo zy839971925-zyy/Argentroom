@@ -145,5 +145,5 @@ statistics, not the measured stimulus samples or substituted model data.
 ```sh
 python3 tools/quality/scan_support.py /tmp/scan-support.csv
 python3 tools/quality/scan_holdout.py /tmp/scan-holdout.csv --probe /path/to/spectral_probe
-python3 -m unittest discover -s tools/quality -p 'test_scan_support.py'
+python3 tools/qa/portable_suite.py --init --pattern test_scan_support.py quality
 ```

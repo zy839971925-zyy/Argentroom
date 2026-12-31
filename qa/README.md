@@ -14,3 +14,14 @@ Windows 使用 `python` 与 `gradlew.bat`。断网前先初始化；已经匹配
 **改测试：** 在 `quality/android-regression-suite` 的工作分支提交被测行为、用例和夹具改动；把对应提交推到仓库，再在产品分支 `git add qa/android` 更新锁定。不要把运行记录、手机照片或 APK 放入 QA。只有升级 pin，产品才会采用新测试；验证永远不用该分支的浮动 HEAD。
 
 **保留的门禁：** `app/src/test` 里唯一留下的法律声明一致性测试同时是离线 LibRaw 合规材料；`app/src/androidTest` 验证同一个真实 APK，截图参考和 CTest/原生数值等价检查也保留。子模块不是替代这些验证的捷径。
+
+## Portable checks / 桌面校验
+
+同一个固定 QA 提交还保存成像、上游数据、发布契约和 Python 工具的回归用例；产品的 `tools/<domain>` 只保留可运行的工具。运行全套离线发布检查前先初始化：`python3 tools/qa/android_suite.py init`，然后 `bash tools/ci/source_checks.sh`。只检查特定功能，例如：
+
+```sh
+python3 tools/qa/portable_suite.py --init --pattern test_profile_catalog.py upstream
+python3 tools/qa/portable_suite.py quality  # needs the NumPy, Pillow, colour-science==0.4.7 (see docs/FILM_LAB.md)
+```
+
+每组隔离导入并实报收集/执行数。模块缺失、未匹配、权限失败或全跳过都不算通过。普通 APK 构建不触碰 QA。Native CTest、正式 APK 的 R8/签名/合规检查仍在源码树，不能用宿主模拟断言取代。

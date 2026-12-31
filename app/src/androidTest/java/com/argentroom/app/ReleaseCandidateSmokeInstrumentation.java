@@ -94,12 +94,9 @@ public final class ReleaseCandidateSmokeInstrumentation extends Instrumentation 
                 finish(Activity.RESULT_OK, results);
                 return;
             }
-            if ("true".equals(arguments.getString("skin_backend_probe"))) {
-                require(arguments.size() == 1, "Skin backend probe cannot be mixed with release gates");
-                results.putString("stream", SkinBackendProbe.run(getTargetContext()));
-                finish(Activity.RESULT_OK, results);
-                return;
-            }
+            // The AI skin model is no longer part of the app. Never quietly turn an
+            // old probe request into a pass of the unrelated default release smoke.
+            require(!arguments.containsKey("skin_backend_probe"), "Skin backend probe has been retired");
             final String phase = arguments.getString(ARG_TICKET170_PHASE, "");
             final String ticket139Phase = arguments.getString(ARG_TICKET139_PHASE, "");
             require(phase.isEmpty() || ticket139Phase.isEmpty(),

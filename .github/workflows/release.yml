@@ -534,6 +534,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/release-gates
+          python3 tools/qa/android_suite.py init
           bash tools/ci/source_checks.sh
           printf 'PASS\n' > build/release-gates/release-source-policy
 

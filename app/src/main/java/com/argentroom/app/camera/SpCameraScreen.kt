@@ -141,8 +141,6 @@ import com.argentroom.app.silverphase.LocalSpReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.withContext
 
 /**
@@ -770,19 +768,16 @@ private fun SpCameraContent(
     val chooseSave = rememberCameraSaveChoice()
     val navigation = rememberCoroutineScope()
     val onEditorRoute by rememberUpdatedState(onOpenInEditor)
-    var checking by remember { mutableStateOf(false) }
-    var latestEditorOwner by remember{mutableStateOf<Any?>(null)}
-    var latestEditorJob by remember{mutableStateOf<Job?>(null)}
-    var waitingLatestEditor by remember{mutableStateOf(false)}
-    fun cancelLatestEditor(){
-        if(latestEditorOwner==null)return
-        latestEditorOwner=null
-        waitingLatestEditor=false
-        checking=false
-        latestEditorJob?.cancel()
-        latestEditorJob=null
+    val originalNavigation = remember(navigation, app) {
+        FinderOriginalNavigation(navigation) { source ->
+            withContext(ProcessDispatchers.io) {
+                SpCameraStorage.isRetainedOriginal(app, source) && SpCameraStorage.canOpenOriginal(app, source)
+            }
+        }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE){cancelLatestEditor()}
+    val checking = originalNavigation.verifying
+    fun cancelLatestEditor() = originalNavigation.cancelLatest()
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { originalNavigation.cancel() }
     var galleryReview by remember { mutableStateOf<CameraGalleryReview?>(null) }
     var archiveOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val preview = remember(previewView) {
@@ -819,20 +814,12 @@ private fun SpCameraContent(
     }
     fun explicitEditOriginal(original: Uri,roll:List<CameraOriginalEntry>?=null) {
         cancelLatestEditor()
-        if (checking) return
-        checking = true
-        navigation.launch {
-            try {
-                val readable = withContext(ProcessDispatchers.io){
-                    SpCameraStorage.isRetainedOriginal(app,original)&&SpCameraStorage.canOpenOriginal(app,original)
-                }
-                if (resumed && attached.get()) {
-                    if (readable) {
-                        galleryReview = null; archiveOpen = false
-                        currentOpen(original,roll?.let{cameraArchiveBrowseFrames(original,it).orEmpty()})
-                    } else feedback.say(R.string.camera_drive_temp_unavailable)
-                }
-            } finally { checking = false }
+        originalNavigation.check(original, { resumed && attached.get() }) { readable ->
+            if (readable) {
+                galleryReview = null
+                archiveOpen = false
+                currentOpen(original, roll?.let { cameraArchiveBrowseFrames(original, it).orEmpty() })
+            } else feedback.say(R.string.camera_drive_temp_unavailable)
         }
     }
     // Native photo viewers may stop this Activity; CameraX deliberately resets
@@ -1056,60 +1043,20 @@ private fun SpCameraContent(
         !SpCameraIntake.state.value.busy&&!MaxRawRuntime.busy.value&&
         lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
     fun openLatestEditor() {
-        if(checking||latestEditorOwner!=null||!resumed||!attached.get()||armed||busy||reviewing)return
-        val target=editorTarget?:return
-        filmsOpen=false // the explicit latest-photo action owns navigation
-        val token=reviewAttempt?.token
-        val owner=Any()
-        latestEditorOwner=owner
-        fun current():CameraEditorTarget?{
-            val attempt=CameraReviewAttempts.current.value
-            if(attempt?.token!=token)return null
-            return resolveCameraEditorTarget(attempt,SpCameraDevelop.shots.value,previousOriginal)
-        }
-        // While the original is still in the developer's staging path, a
-        // persistent, cancellable open request leaves camera controls and
-        // the shutter usable. Verification alone briefly excludes navigation.
-        val job=navigation.launch(start=CoroutineStart.LAZY){
-            try{
-                val initial=current()
-                if(!target.sameShot(initial))return@launch
-                waitingLatestEditor=initial?.waitingForEditor()==true
-                val ready=awaitCameraEditorTarget(target,token,CameraReviewAttempts.current,
-                    SpCameraDevelop.shots,previousOriginal)
-                if(latestEditorOwner!==owner)return@launch
-                waitingLatestEditor=false
-                if(ready==null){
-                    // Supersession is deliberate, not a missing original.
-                    if(target.sameShot(current())&&resumed&&attached.get())
-                        feedback.say(R.string.camera_drive_temp_unavailable)
-                    return@launch
-                }
-                // Another camera action may have arrived while waiting.
-                if(!editorNavigationAllowed())return@launch
-                checking=true
-                val source=ready.original
-                val readable=withContext(ProcessDispatchers.io){
-                    SpCameraStorage.isRetainedOriginal(app,source)&&SpCameraStorage.canOpenOriginal(app,source)
-                }
-                val actual=current()
-                if(latestEditorOwner!==owner||!editorNavigationAllowed()||
-                    !target.sameShot(actual)||actual?.original!=source||actual?.readyForEditor()!=true)return@launch
-                if(readable){
-                    inspecting=false;galleryReview=null;archiveOpen=false
-                    currentOpen(source,null)
-                }else feedback.say(R.string.camera_drive_temp_unavailable)
-            } finally {
-                if(latestEditorOwner===owner){
-                    waitingLatestEditor=false
-                    checking=false
-                    latestEditorOwner=null
-                    latestEditorJob=null
-                }
-            }
-        }
-        latestEditorJob=job
-        job.start()
+        if (originalNavigation.verifying || originalNavigation.latest || !resumed || !attached.get() || armed || busy || reviewing) return
+        val target = editorTarget ?: return
+        filmsOpen = false
+        originalNavigation.openLatest(
+            target, reviewAttempt?.token, previousOriginal, CameraReviewAttempts.current, SpCameraDevelop.shots,
+            allowed = ::editorNavigationAllowed,
+            onOpen = { source ->
+                inspecting = false
+                galleryReview = null
+                archiveOpen = false
+                currentOpen(source, null)
+            },
+            unavailable = { feedback.say(R.string.camera_drive_temp_unavailable) },
+        )
     }
     // Long press is still deliberate original/print comparison. A failed
     // attempt with no original never inherits an older archive image.
@@ -1121,20 +1068,14 @@ private fun SpCameraContent(
         val shot=target.shot
         val source=target.original
         val token=reviewAttempt?.token
-        checking = true
-        navigation.launch {
-            try {
-                val available = withContext(ProcessDispatchers.io){
-                    SpCameraStorage.isRetainedOriginal(app,source)&&SpCameraStorage.canOpenOriginal(app,source)
-                }
-                val current=resolveCameraEditorTarget(CameraReviewAttempts.current.value,SpCameraDevelop.shots.value,previousOriginal)
-                if (!resumed || !attached.get() || CameraReviewAttempts.current.value?.token!=token||
-                    !target.sameShot(current)||current?.original!=source) return@launch
-                galleryReview = CameraGalleryReview(source, shot?.name ?: source.lastPathSegment.orEmpty(),
-                    shot?.developed ?: shot?.captureProof ?: shot?.latent,
-                    shot.retainedReviewMessage(available),
-                    allowEdit = available)
-            } finally { checking = false }
+        originalNavigation.check(source, stillCurrent = {
+            val attempt = CameraReviewAttempts.current.value
+            val current = resolveCameraEditorTarget(attempt, SpCameraDevelop.shots.value, previousOriginal)
+            resumed && attached.get() && attempt?.token == token && target.sameShot(current) && current?.original == source
+        }) { available ->
+            galleryReview = CameraGalleryReview(source, shot?.name ?: source.lastPathSegment.orEmpty(),
+                shot?.developed ?: shot?.captureProof ?: shot?.latent,
+                shot.retainedReviewMessage(available), allowEdit = available)
         }
     }
     val automatic = (ordinarySession || useNativeOrdinary || dial.module != null || dial.switching) && manualLens == null && !useFront && !basicPreview &&
@@ -1228,8 +1169,6 @@ private fun SpCameraContent(
     val actualSize=imageCapture?.resolutionInfo?.resolution
     val wrongSize=pinned!=null && conflictsWithPhysicalSizes(actualSize,pinned.jpegSizes,pinned.jpegStreamMapReadable)
     val mismatch=selectedPhysicalProof==PhysicalLensProof.CONTRADICTED || wrongSize
-    val suspect=pinned!=null && selectedPhysicalProof==PhysicalLensProof.AWAITING &&
-        opticalState?.physicalId?.let{it!=pinned.physicalId}==true
     var fallbackPrompt by remember(menuLens,imageCapture,opticExhausted){mutableStateOf(false)}
     var fallbackDismissed by remember(menuLens,imageCapture,opticExhausted){mutableStateOf(false)}
     LaunchedEffect(dial, opticExhausted, mismatch, delayedPreview, imageCapture, resumed, adjustable, boundRoute) {
@@ -1241,7 +1180,8 @@ private fun SpCameraContent(
             feedback.say(R.string.camera_drive_zoom_failed)
         }
     }
-    val checkOptic=manualLens!=null && pinned!=null && ordinarySession && (opticExhausted || delayedPreview || mismatch || suspect)
+    val checkOptic = manualLens != null && pinned != null && ordinarySession &&
+        manualOpticNeedsRecovery(selectedPhysicalProof, wrongSize, opticExhausted, delayedPreview)
     LaunchedEffect(imageCapture,streaming,resumed,selectedPhysicalProof,opticalState?.physicalId,opticExhausted){
         if(!resumed || (!streaming&&!opticExhausted))return@LaunchedEffect
         delay(320)
@@ -1275,11 +1215,8 @@ private fun SpCameraContent(
         return candidate
     }
     val finderNativeOffer = sameFinderCandidate(opticsObservation, actualZoom, imageCapture, rawRequested && !formatConsent.accepted)
-    val manualJpegOnly=finderNativeOffer==null && manualLens!=null && !mismatch && (!checkOptic || fallbackDismissed) && rawRequested && !useNativeOrdinary && effectiveMaxRaw==null &&
-        imageCapture?.let{it.outputFormat!=ImageCapture.OUTPUT_FORMAT_RAW_JPEG}==true
-    LaunchedEffect(formatConsent,manualJpegOnly,streaming,resumed,reviewing,presetOpen) {
-        if(manualJpegOnly && streaming && resumed && !reviewing && !presetOpen)formatConsent.onKnownJpeg()
-    }
+    // Browsing a live lens is not a request to expose. Only an actual shutter that
+    // needs a different format may present the explicit JPEG consent below.
     val canShoot = cameraCanExpose(
         streaming, resumed, cameraOpen && imageCapture != null && session != null,
         reviewing || checking || presetOpen || issue || dial.pending || mismatch || (automatic && !routeReady) || fallbackPrompt || pendingZoomAfterRebind != null || lens == null || lens.adjusting, busy, film != null, developing,
@@ -1539,8 +1476,8 @@ private fun SpCameraContent(
         }
     }
     ObserveShutterTimer(shutterTimer, lens, canShoot) { take(it) }
-    BackHandler(enabled = latestEditorOwner!=null || presetOpen || reviewing || armed || filmsOpen) {
-        if(latestEditorOwner!=null)cancelLatestEditor()
+    BackHandler(enabled = originalNavigation.latest || presetOpen || reviewing || armed || filmsOpen) {
+        if(originalNavigation.latest)cancelLatestEditor()
         else if (presetOpen) presetOpen = false
         else if (archiveOpen) archiveOpen = false
         else if (galleryReview != null) galleryReview = null
@@ -1669,7 +1606,7 @@ private fun SpCameraContent(
                 SpRoundGlass {
                     SpChromeButton(
                         stringResource(R.string.spcam_back), SpGlyph.BACK, modifier = Modifier.rotate(controlRotation),
-                        onClick = { if(latestEditorOwner!=null)cancelLatestEditor() else if (archiveOpen) archiveOpen = false else if (galleryReview != null) galleryReview = null else if (reviewing) inspecting = false
+                        onClick = { if(originalNavigation.latest)cancelLatestEditor() else if (archiveOpen) archiveOpen = false else if (galleryReview != null) galleryReview = null else if (reviewing) inspecting = false
                             else if (armed) cancelTimer() else if (filmsOpen) filmsOpen = false else onClose() },
                     )
                 }
@@ -1808,9 +1745,10 @@ private fun SpCameraContent(
                         !streaming -> "…"
                         basicPreview -> stringResource(R.string.camera_compat_basic_label)
                         sessionPlan.reason == "zoom_unconfirmed" -> "…"
-                        selectedPhysicalProof==PhysicalLensProof.AWAITING ||
-                            selectedPhysicalProof==PhysicalLensProof.CONTRADICTED ->
-                            stringResource(R.string.camera_lens_pending) + " · " + if(rawRequested) stringResource(R.string.camera_compat_jpeg_label) else "JPEG"
+                        selectedPhysicalProof == PhysicalLensProof.AWAITING ||
+                            selectedPhysicalProof == PhysicalLensProof.CONTRADICTED ->
+                            // Lack of a lens receipt says nothing about the available RAW stream.
+                            stringResource(R.string.camera_lens_pending)
                         quick -> stringResource(R.string.cam_quick) + " · JPEG"
                         effectiveMaxRaw != null && effectiveMaxRaw in maxCatalog?.choices.orEmpty() &&
                             currentOptics != null && currentOptics.id == mainHardware?.id && !pinnedPhysicalRaw && prefersRaw && !useFront &&
@@ -2016,12 +1954,12 @@ private fun SpCameraContent(
                 LatestShot(
                     shot = reviewShot, hasPrevious = editorTarget!=null&&reviewShot==null,
                     waiting = developing, progress = cameraProgress(active?.takeIf { it.id == reviewShot?.id }),
-                    awaitingEditor=waitingLatestEditor, rotation = controlRotation, reduceMotion = reduceMotion,
+                    awaitingEditor=originalNavigation.waiting, rotation = controlRotation, reduceMotion = reduceMotion,
                     modifier = Modifier.onGloballyPositioned { thumb = it.boundsInRoot() },
                     onInspect = if (editorTarget!=null && !reviewing) {
                         { reviewLatestOriginal() }
                     } else null,
-                    onClick = { if(waitingLatestEditor)cancelLatestEditor()else openLatestEditor() },
+                    onClick = { if(originalNavigation.waiting)cancelLatestEditor()else openLatestEditor() },
                 )
             },
             shutter = { Shutter(canShoot || armed, busy, shutterTimer.remaining, reduceMotion, ::shoot) },
@@ -2198,7 +2136,7 @@ private fun SpCameraContent(
                 onOpenInEditor = { explicitEditOriginal(it) },
                 onOpenRoll={uri,entries->explicitEditOriginal(uri,entries)})
         }
-        if(waitingLatestEditor&&!reviewing&&!presetOpen&&!filmsOpen){
+        if(originalNavigation.waiting&&!reviewing&&!presetOpen&&!filmsOpen){
             CameraEditorWaitNotice(modifier=Modifier.align(Alignment.Center).padding(12.dp).rotate(controlRotation),
                 onCancel=::cancelLatestEditor)
         }

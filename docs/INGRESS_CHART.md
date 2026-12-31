@@ -8,7 +8,7 @@ From the repository root, with NumPy and Pillow built with LittleCMS:
 
 ```sh
 python tools/quality/ingress_chart.py out/phone-colour
-python -m unittest discover -s tools/quality -p 'test_ingress_chart.py'
+python tools/qa/portable_suite.py --init --pattern test_ingress_chart.py quality
 ```
 
 Use a **new** directory. Default: 1536 × 1024, 6 × 4 tiles of 256 px, opaque

@@ -23,5 +23,5 @@ The formal signed device smoke first runs `gallery_guest_readiness.py` in read-o
 
 To exercise the safety checks and positive/negative fixture/pixel oracles *without* claiming an Android run:
 ```sh
-python3 -m unittest discover -v -s tools/ci/tests -p 'test_gallery_save_probe.py'
+python3 tools/qa/portable_suite.py --init --pattern test_gallery_save_probe.py ci
 ```

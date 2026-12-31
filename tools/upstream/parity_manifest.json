@@ -182,7 +182,7 @@
       "area": "android-extensions",
       "upstream": "—",
       "status": "extension",
-      "evidence": "CineStill 800T (`cinestill_800t`) expands Silverphase v1.2.5's product alias of the refit `kodak_vision3_500t`. No independent spectral data: use=still, antihalation=no (back reflection), target_print=kodak_2383 inherited from 500T. The profile copies 500T's neutral packs and sensitometry; no independent 800T C-41 response has been measured in this model (C-41 and ECN-2 processing differ in density/contrast; see docs/FILM_LAB.md). See tools/upstream/derive_profiles.py --check, DerivedProfilesTest and tests/test_profile_catalog.py."
+      "evidence": "CineStill 800T (`cinestill_800t`) expands Silverphase v1.2.5's product alias of the refit `kodak_vision3_500t`. No independent spectral data: use=still, antihalation=no (back reflection), target_print=kodak_2383 inherited from 500T. The profile copies 500T's neutral packs and sensitometry; no independent 800T C-41 response has been measured in this model (C-41 and ECN-2 processing differ in density/contrast; see docs/FILM_LAB.md). See tools/upstream/derive_profiles.py --check, DerivedProfilesTest and qa/android/portable/upstream/test_profile_catalog.py."
     },
     {
       "id": "ext-bw-stocks",
@@ -217,7 +217,7 @@
       "area": "upstream-delta",
       "upstream": "Input-side CAT02→CAT16 swap + lrgb/xy hard-clip removal; color_reference and spectral_upsampling/calibration_targets CAT16 rework",
       "status": "adapted",
-      "evidence": "The optional CAT16 + XY path composes D55 adaptation and XYZ gain into the existing radial LUT remap. The tungsten branch was already CAT16. This is not a default change, a replacement of all calibration targets or a port of every upstream clipping rule. See test_gamut_in_xy.cpp, tools/quality/test_observer_audit.py and the pinned-profile comparison in tools/quality/upstream_spectral.py."
+      "evidence": "The optional CAT16 + XY path composes D55 adaptation and XYZ gain into the existing radial LUT remap. The tungsten branch was already CAT16. This is not a default change, a replacement of all calibration targets or a port of every upstream clipping rule. See test_gamut_in_xy.cpp, qa/android/portable/quality/test_observer_audit.py and the pinned-profile comparison in tools/quality/upstream_spectral.py."
     },
     {
       "id": "delta-print-morph",
@@ -292,7 +292,7 @@
       "area": "android-extensions",
       "upstream": "—",
       "status": "extension",
-      "evidence": "Film Lab: eight films and four print materials. Includes silver working models, two direct-positive optical studies and Lumen 40 paper. docs/FILM_LAB.md, docs/REFLECTION_SUPPORT.md, tools/lab/materials.json, tools/lab/tests and SpMaterialBrowserUiTest. No physical-film certification."
+      "evidence": "Film Lab: eight films and four print materials. Includes silver working models, two direct-positive optical studies and Lumen 40 paper. docs/FILM_LAB.md, docs/REFLECTION_SUPPORT.md, tools/lab/materials.json, qa/android/portable/lab and SpMaterialBrowserUiTest. No physical-film certification."
     }
   ]
 }

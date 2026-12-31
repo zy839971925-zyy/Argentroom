@@ -300,7 +300,7 @@ out="$(mktemp -d)"
     -o "$out/photo_pair"
 )
 c++ -std=c++17 -O2 tools/quality/camera_fixture.cpp -o "$out/camera_fixture"
-python3 tools/quality/test_camera_control.py
+python3 tools/qa/portable_suite.py --init --pattern test_camera_control.py quality
 for route in fast exact; do
   python3 tools/quality/camera_control.py --probe "$out/photo_pair" \
     --fixture "$out/camera_fixture" --route "$route" --output "$out/$route.json"

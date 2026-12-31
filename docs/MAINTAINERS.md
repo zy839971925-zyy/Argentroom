@@ -152,7 +152,7 @@ name/type records and truncated output fail rather than borrowing a match from a
 Only `java.lang.Object` may lack a superclass. Exported native-method checks that can name
 only a method still require a method (a field of the same name is not a match).
 
-Run `python3 -m unittest discover -s tools/release/tests -p 'test_dex_boundary.py'` for
+Run `python3 tools/qa/portable_suite.py --init --pattern test_dex_boundary.py release` for
 the small offline fixtures. These model text records, not the shipping DEX. An SDK update
 still needs a fresh optimized-APK check with its own build-tools.
 

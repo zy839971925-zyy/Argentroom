@@ -44,7 +44,12 @@ def main():
     if not sources or not fixtures or any(not (checkout / f).is_file() for f in files):
         raise ValueError("QA tree incomplete: Kotlin sources and reference fixture data are required.")
     product = git(ROOT, "rev-parse", "HEAD")
-    print(f"Product {product}; Android QA {entry[1]}: {len(sources)} Kotlin files, {len(fixtures)} fixture files; clean and pinned.")
+    # A local pin can be qualified before it is committed, but that run must not be
+    # presented as evidence for the unmodified product SHA above.
+    product_state = git(ROOT, "status", "--porcelain", "--untracked-files=normal")
+    source = f"{product} + local changes" if product_state else product
+    print(f"Product {source}; Android QA {entry[1]}: "
+          f"{len(sources)} Kotlin files, {len(fixtures)} fixture files; QA clean and pinned.")
 
     if args.mode == "report":
         # Count actual per-test results, not source file count; missing XML is a failed gate.

@@ -25,7 +25,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run portable checks
-        run: bash tools/ci/source_checks.sh
+        run: |
+          python3 tools/qa/android_suite.py init
+          bash tools/ci/source_checks.sh
 
   engine-parity:
     name: Exact engine / ${{ matrix.leg }}
@@ -62,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/release/run_native_safety.sh
-          python3 -m unittest discover -s tools/upstream/tests -p 'test_profile_catalog.py'
+          python3 tools/qa/portable_suite.py --init --pattern test_profile_catalog.py upstream
 
   gpu:
     name: Software Vulkan / both flag legs

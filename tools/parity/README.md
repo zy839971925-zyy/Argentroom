@@ -142,7 +142,7 @@ python gen_goldens.py --size 64  # test-image edge length (px)
 python gen_viewing_illuminant_visuals.py --spektrafilm-src /tmp/spektrafilm
 
 # Offline provenance-gate tests (clean/wrong-HEAD/tracked-dirty/untracked-dirty).
-python -m unittest tools.parity.tests.test_oracle_provenance -v
+python tools/qa/portable_suite.py --init --pattern test_oracle_provenance.py parity
 
 python spkvec.py info goldens/print_portra/film_density_cmy.spkvec   # inspect a golden
 

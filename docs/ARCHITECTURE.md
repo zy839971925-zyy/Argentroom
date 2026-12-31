@@ -79,3 +79,5 @@ with its reason and shows in the stage-timing line in the diagnostics report.
 3. Diagnostics go through `Diag` (logcat + the persistent event log), never `Log` directly.
 4. When moving a class, update its imports, manifest entries, and any references in
    `proguard-rules.pro`. Check the release build for renamed JNI and reflection targets.
+
+Portable test source is versioned outside the product tree; see [QA workflows](../qa/README.md). Product tools and the native source needed to qualify an actual ARM64 APK remain with the product.

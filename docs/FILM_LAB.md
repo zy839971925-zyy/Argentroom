@@ -79,7 +79,7 @@ omit it for the `-O2` host leg. Neither reads the
 
 ```sh
 export SPK_NUM_THREADS=2
-python3 -m unittest discover -s tools/quality
+python3 tools/qa/portable_suite.py --init quality
 python3 tools/quality/film_matrix.py --shipping --csv /tmp/film.csv
 python3 tools/quality/spectral_audit.py /tmp/stock-audit --samples --headroom --ablations
 ```
@@ -263,7 +263,7 @@ before working with the profile values.
 ```sh
 python3 tools/lab/build_profiles.py --check
 python3 tools/lab/catalogue.py
-python3 -m unittest discover -s tools/lab/tests
+python3 tools/qa/portable_suite.py --init lab
 python3 tools/lab/cinema.py /path/to/spektrafilm-6cd00c8 --check \
   --darktable-data /path/to/darktable-data-b15cfe1
 python3 tools/quality/cinema_process.py --shipping --csv /tmp/cinema.csv

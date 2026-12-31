@@ -66,7 +66,7 @@ Choose new output paths in a private folder; existing files are not overwritten.
 umask 077
 python3 tools/quality/print_match.py /private/exercise.json --exercise --probe /path/to/spectral_probe
 python3 tools/quality/print_match.py /private/report.json --input /private/acquisition.json --probe /path/to/spectral_probe
-python3 -m unittest discover -s tools/quality -p 'test_print_match.py'
+python3 tools/qa/portable_suite.py --init --pattern test_print_match.py quality
 ```
 
 - **Exercise:** eight invented inputs, an actual native Exact negative-to-print run,

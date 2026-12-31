@@ -7,25 +7,35 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.res.stringResource
 import com.argentroom.app.R
 
-/** Bound to this precise manual camera session, never a persistent change of RAW preference.
- * Setup can offer a choice but cannot take a photo. A hardware shutter, an accessibility click
- * and the positive button still authorize at most one capture. */
+/** Format consent belongs to the current finder session, not the stored RAW preference.
+ * Camera setup never opens a modal or takes a photo. A JPEG request arises only from
+ * an actual shutter; confirming consumes its destination at most once. */
 internal class ManualOpticFormatConsent {
-    var open by mutableStateOf(false); private set
-    var accepted by mutableStateOf(false); private set
-    private var offered=false
-    private var pending:CameraSaveChoice?=null
-    fun beforeShutter(destination:CameraSaveChoice):Boolean {
-        if(accepted)return true
-        if(!open){pending=destination;open=true;offered=true}
+    var open by mutableStateOf(false)
+        private set
+    var accepted by mutableStateOf(false)
+        private set
+    private var pending: CameraSaveChoice? = null
+
+    fun beforeShutter(destination: CameraSaveChoice): Boolean {
+        if (accepted) return true
+        if (!open) {
+            pending = destination
+            open = true
+        }
         return false
     }
-    fun onKnownJpeg(){if(!offered&&!accepted){offered=true;open=true}}
-    fun dismiss(){open=false;pending=null}
-    fun chooseJpeg(rememberForSession:Boolean = true):CameraSaveChoice? {
-        if(!open)return null
-        accepted=rememberForSession;open=false
-        return pending.also{pending=null}
+
+    fun dismiss() {
+        open = false
+        pending = null
+    }
+
+    fun chooseJpeg(rememberForSession: Boolean = true): CameraSaveChoice? {
+        if (!open) return null
+        accepted = rememberForSession
+        open = false
+        return pending.also { pending = null }
     }
 }
 

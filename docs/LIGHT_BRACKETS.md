@@ -107,7 +107,7 @@ python tools/quality/exposure_chroma.py /tmp/scene.csv
 python tools/quality/exposure_compensation.py /tmp/camera.csv
 python tools/quality/exposure_compensation.py /tmp/print.csv --paper-dial
 python tools/quality/light_summary.py /tmp/scene.csv /tmp/camera.csv /tmp/print.csv /tmp/brackets.csv
-python -m unittest discover -s tools/quality -p 'test_exposure_*.py'
+python tools/qa/portable_suite.py --init --pattern test_exposure_*.py quality
 ```
 
 For a smoke test, add `--film cinestill_800t` to the first three commands.

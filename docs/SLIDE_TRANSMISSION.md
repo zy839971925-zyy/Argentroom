@@ -260,11 +260,11 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 python tools/quality/slide_limits.py /tmp/slide-limits.csv
 # Use a spectral probe compiled from this checkout; no chart downloads needed for Quartz.
 python tools/quality/quartz.py /tmp/quartz.csv --probe /path/to/spectral_probe
-python -m unittest discover -s tools/quality -p 'test_quartz.py'
+python tools/qa/portable_suite.py --init --pattern test_quartz.py quality
 python tools/quality/status_a_focus.py E-55.pdf instrument.csv /tmp/slide-hd.csv
 python tools/quality/transparency_envelope.py /path/to/local-Q60 /tmp/slide-envelope.csv
-python -m unittest discover -s tools/quality -p 'test_slide_limits.py'
-python -m unittest discover -s tools/quality -p 'test_transparency_envelope.py'
+python tools/qa/portable_suite.py --init --pattern test_slide_limits.py quality
+python tools/qa/portable_suite.py --init --pattern test_transparency_envelope.py quality
 for texture in clean grain; do
   python tools/quality/photo_pair.py "/tmp/slides-$texture" --photo /path/to/oia.jpg \
     --film kodak_kodachrome_25 --film lab_quartz_25 --intent balanced --texture "$texture" \

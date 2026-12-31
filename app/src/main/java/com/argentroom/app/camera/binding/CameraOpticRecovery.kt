@@ -25,7 +25,12 @@ internal fun opticBindAttempts(request:CameraHardwareLens, catalog:List<CameraHa
 internal fun opticStreamSizes(offered:List<Size>, child:Set<Size>):List<Size> =
     orderedPhysicalSizes(offered, child, complete = true)
 
-internal fun opticStreamSelector(sizes:List<Size>, complete:Boolean = true):ResolutionSelector {
+// Keep the original JVM entry as well as the explicit completeness-aware overload.
+// A default Kotlin parameter alone would remove the one-argument bytecode method.
+internal fun opticStreamSelector(sizes: List<Size>): ResolutionSelector =
+    opticStreamSelector(sizes, complete = true)
+
+internal fun opticStreamSelector(sizes: List<Size>, complete: Boolean): ResolutionSelector {
     val allowed=sizes.toSet()
     return ResolutionSelector.Builder().apply {
         if(allowed.isNotEmpty()) setResolutionFilter { offered, _ -> orderedPhysicalSizes(offered,allowed,complete) }
@@ -43,6 +48,16 @@ internal fun finderZoomRange(route:CameraHardwareLens?,low:Float,high:Float):Clo
         ?: if(route.physicalId==null) high else 1f
     return 1f..minOf(high,ceiling)
 }
+
+/** A logical active camera can legitimately differ from a pinned physical output.
+ * Do not interrupt the shutter just because its physical result was omitted. Actual
+ * output conflicts and real bind/preview failures still warrant a recovery action. */
+internal fun manualOpticNeedsRecovery(
+    proof: PhysicalLensProof,
+    wrongSize: Boolean,
+    bindExhausted: Boolean,
+    previewStalled: Boolean,
+): Boolean = proof == PhysicalLensProof.CONTRADICTED || wrongSize || bindExhausted || previewStalled
 
 /** Race-safe bound on negotiation. Stale callbacks, a shutter already
  * issued, or an unsupported explicit RAW experiment cannot start another
