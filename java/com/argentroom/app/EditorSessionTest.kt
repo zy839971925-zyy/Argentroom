@@ -82,7 +82,7 @@ class EditorSessionTest {
         }
 
         try {
-            Ticket139EditorTestBridge.arm()
+            Ticket139EditorTestBridge.arm(Ticket139ParamsOracle::verifyPersistedParamsSentinels)
             assertTrue(Ticket139EditorProbe.isArmed())
             assertEquals("", Ticket139EditorTestBridge.currentDestination())
             Ticket139EditorTestBridge.requestDestination(Screen.SETTINGS.name)
@@ -115,8 +115,8 @@ class EditorSessionTest {
         val expectedExposures = listOf("1.25", "1.25", "-0.5", "2", "-0.5", "2", "1.25")
         paramsSnapshots.forEachIndexed { index, encoded ->
             runCatching {
-                Ticket139EditorProbe.verifyPersistedParamsSentinels(
-                    encoded,
+                Ticket139ParamsOracle.verifyPersistedParamsSentinels(
+                    AtomicJsonStore.parseObject(encoded),
                     expectedExposures[index],
                 )
             }
@@ -357,14 +357,14 @@ class EditorSessionTest {
         swappedGrade.put("saturation", vibrance)
         swappedGrade.put("vibrance", saturation)
         assertThrows(IllegalStateException::class.java) {
-            Ticket139EditorProbe.verifyPersistedParamsSentinels(swapped.toString())
+            Ticket139ParamsOracle.verifyPersistedParamsSentinels(AtomicJsonStore.parseObject(swapped.toString()))
         }
 
         val duplicated = AtomicJsonStore.parseObject(original.toString())
         val duplicatedGrade = duplicated.getJSONObject("grade")
         duplicatedGrade.put("saturation", duplicatedGrade.get("contrast"))
         assertThrows(IllegalStateException::class.java) {
-            Ticket139EditorProbe.verifyPersistedParamsSentinels(duplicated.toString())
+            Ticket139ParamsOracle.verifyPersistedParamsSentinels(AtomicJsonStore.parseObject(duplicated.toString()))
         }
     }
 
