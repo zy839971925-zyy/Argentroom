@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:typed_data';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:argentroom_proof_table/main.dart';
 import 'package:material_ui/material_ui.dart';
@@ -140,7 +141,20 @@ void main() {
           tester.widget<FilledButton>(find.byKey(const Key('apply'))).onPressed,
           isNull,
         );
-        await tester.tap(find.text(reduced ? 'Beta' : '02').last);
+        if (reduced) {
+          // Large type and reduced motion use the labelled, wrapping controls.
+          await tester.tap(find.widgetWithText(ChoiceChip, 'Beta'));
+        } else {
+          // A screen reader must be able to inspect a stock by its real name
+          // without immediately applying it, just like a sighted touch user.
+          final choice = find.semantics.byPredicate(
+            (node) =>
+                node.label == 'Beta' &&
+                node.getSemanticsData().hasAction(SemanticsAction.tap),
+          );
+          expect(choice, findsOne);
+          tester.semantics.tap(choice);
+        }
         await tester.pumpAndSettle();
         expect(writes, isEmpty);
         await tester.ensureVisible(find.byKey(const Key('apply')));

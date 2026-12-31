@@ -86,10 +86,10 @@ class CameraOutputRecipesUiTest {
         compose.onNodeWithText(app.getString(R.string.camera_output_highest)).performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(CameraPixelLimit.MAX,applied);assertTrue(sensorChanges.isEmpty());opened=true }
-        compose.onNodeWithText("8160 × 6120 · 49 MP").assertDoesNotExist()
+        compose.onNodeWithText("8160 × 6120 · 49.9 MP").assertDoesNotExist()
         proof("camera-routine-output-collapsed")
         openExperiments()
-        compose.onNodeWithText("8160 × 6120 · 49 MP").performScrollTo().performClick()
+        compose.onNodeWithText("8160 × 6120 · 49.9 MP").performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.camera_output_apply)).performClick()
         compose.runOnIdle { assertEquals(listOf(raw),sensorChanges) }
     }
