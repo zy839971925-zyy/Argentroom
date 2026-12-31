@@ -32,7 +32,7 @@ def main():
     assert {p.stem for p in NEW_PATH.glob("*.webp")} == set(by_id)
     assert all(r["sources"] or r["evidence"] in {"lab","derived"} for r in spec)
     assert all(u.startswith("https://") for r in spec for u in r["sources"])
-    ids = set(re.findall(r'"([a-z0-9]+_[a-z0-9_]+)"', (BASE / "SpBoxLabels.kt").read_text()))
+    ids = set(re.findall(r'"([a-z0-9]+_[a-z0-9_]+)"', (BASE / "stock" / "SpBoxLabels.kt").read_text()))
     assert ids - {"lc_standard"} == pack_ids
     shared = {"kodak_portra_800_push1", "kodak_portra_800_push2"}
     assert set(x["id"] for x in stocks) - (pack_ids | labs | shared) == {

@@ -36,6 +36,11 @@ The Android entry points are [the finder](../app/src/main/java/com/argentroom/ap
 | Edit state, undo or reopening a photo | `editor/session/` (`EditorHistoryNavigation` owns undo/redo/timeline gestures across all entry points); screen-owned lifecycle and view models at the editor root |
 | Film/paper selection or measuring latitude | `editor/materials/`, `editor/metering/` |
 | Crop, comparison, visual proof, export | `editor/geometry/`, `editor/preview/`, `editor/export/`; layout and tools in `editor/ui/` |
+| Film data, recipes or framing | `look/catalog/` finds a stock or paper; `look/color/` controls the photographic tone; `look/parameters/` owns parameter state and limits; `look/frame/` draws a border; `look/presets/` saves or loads a recipe. |
+| Output looks wrong versus never arrives | `export/OutputDescriptor.kt` is the public output contract; `export/encode/` is colour, EXIF and HDR; `export/pipeline/` owns the explicit export, cancellation and gallery publication; `export/cache/` is disposable reuse only; `export/ui/` displays real progress; `export/proof/` reads export evidence. |
+| Input, preview, GPU or background CPU | `render/input/` normalizes decoded pixels; `render/preview/` publishes the view; `render/engine/` owns the native bridge and memory; `render/cache/` holds reusable results. Manual capture or export must never depend on speculative rendering. |
+| Library albums, grid or photo viewing | `library/albums/`, `library/grid/`, `library/viewer/`. Queries, selection persistence and thumbnail ownership belong in `library/data/`. |
+| Buttons, animation, optics or film surfaces | `silverphase/design/` defines shared feedback and motion; `controls/` holds rulers and optical controls; `layout/` composes panes; `optics/` draws the dock and loupe; `stock/` and `print/` are film and paper specific. |
 | Regression tests versus a product build | [QA checkout and gates](../qa/README.md); do not put fixtures or workstation scripts in app production sources. |
 
 ## Packages

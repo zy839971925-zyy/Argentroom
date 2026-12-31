@@ -1,7 +1,7 @@
 /*
  * Argentroom camera — the camera-only line glyphs. GPLv3.
  *
- * Same drawing rules as silverphase/SpGlyph.kt (20-unit grid, 1.6-unit round stroke), which
+ * Same drawing rules as silverphase/design/SpGlyph.kt (20-unit grid, 1.6-unit round stroke), which
  * stands in for SF Symbols that cannot ship on Android. Each case names the SF Symbol the iOS
  * camera uses there. Kept in their own file so SpGlyph stays the editor's.
  */

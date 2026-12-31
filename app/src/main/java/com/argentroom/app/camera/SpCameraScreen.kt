@@ -6,7 +6,7 @@
  * pill of finder menus on top (flash, metering, composition aids), the viewfinder with the
  * golden/thirds grid, the level and the focus square, then the finder row (flip, lens/zoom
  * chips) and the capture dock (last shot, shutter, film). Silverphase's look tokens
- * (silverphase/SpDesign.kt: #181818 canvas, #FF9F0A accent, ChromeSurface glass) are reused so
+ * (silverphase/design/SpDesign.kt: #181818 canvas, #FF9F0A accent, ChromeSurface glass) are reused so
  * the camera reads as part of the same app.
  *
  * The finder defaults to a live unfiltered preview. An explicitly enabled SDR

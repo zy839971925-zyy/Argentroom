@@ -19,7 +19,7 @@ class ReferencePocketTest(unittest.TestCase):
             audit = {r["film"]: r for r in csv.DictReader(source) if r["channels"] == "color"}
         self.assertEqual(set(audit), set(book["films"]))
         self.assertEqual(pocket.OUT.read_text(encoding="utf-8"), pocket.compact(book) + "\n")
-        reader = pocket.ROOT / "app/src/main/java/com/argentroom/app/look/GreenProofs.kt"
+        reader = pocket.ROOT / "app/src/main/java/com/argentroom/app/look/catalog/GreenProofs.kt"
         self.assertIn('PER_PATH = "' + book["audit"] + '"', reader.read_text(encoding="utf-8"))
         self.assertIn('FIXTURE = "' + book["fixture"] + '"', reader.read_text(encoding="utf-8"))
         rows, _ = plate.read(pocket.DATA)

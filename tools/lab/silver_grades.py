@@ -23,7 +23,7 @@ from sensitometry import ASSETS, ROOT, require
 GRID = {"00": 200, "0": 125, "1": 90, "2": 68, "3": 15, "4": -20, "5": -140}
 ANCHOR = "kodak_tri_x_400"  # default for cross-process / colour on silver
 FILE = lab.HERE / "umber_grades.json"
-KOTLIN = ROOT / "app/src/main/java/com/argentroom/app/look/UmberGrades.kt"
+KOTLIN = ROOT / "app/src/main/java/com/argentroom/app/look/color/UmberGrades.kt"
 
 
 def yprime(row):

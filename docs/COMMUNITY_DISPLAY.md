@@ -38,7 +38,7 @@ The source is [yingwang/filmic](https://github.com/yingwang/filmic/tree/219e3035
 `219e30356cc80ae90e98d78be2af5da149d49116` ([MIT](https://github.com/yingwang/filmic/blob/219e30356cc80ae90e98d78be2af5da149d49116/LICENSE)).
 The full copyright and permission notice is in [NOTICE.md](../NOTICE.md) and
 the corresponding in-app notice. The production adaptation is
-[FilmicLcStandard.kt](../app/src/main/java/com/argentroom/app/look/FilmicLcStandard.kt).
+[FilmicLcStandard.kt](../app/src/main/java/com/argentroom/app/look/color/FilmicLcStandard.kt).
 
 1. Use the existing hand-tuned
    [Leica_Standard / lc_standard](https://github.com/yingwang/filmic/blob/219e30356cc80ae90e98d78be2af5da149d49116/app/src/main/java/com/yingwang/filmic/lut/Styles.kt#L86-L102)
@@ -144,7 +144,8 @@ set -eu
 out=$(mktemp -d)
 k=build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes
 for src in "$OLD" "$NEW"; do
-  grade=$(git -C "$src" rev-parse HEAD:app/src/main/java/com/argentroom/app/look/ColorGrade.kt)
+  grade=$(git -C "$src" ls-tree -r HEAD -- app/src/main/java/com/argentroom/app/look | awk '$4 ~ /\/ColorGrade\.kt$/ {print $3}')
+  test -n "$grade"
   cp="$out:$src/app/$k:$src/engine/spektra-core/$k"
   cp="$cp:$GRADLE_LIB/kotlin-stdlib-2.3.21.jar:$GRADLE_LIB/kotlinx-coroutines-core-jvm-1.10.2.jar"
   javac -encoding UTF-8 -cp "$cp" -d "$out" "$NEW/tools/quality/FilmicBandProbe.java"

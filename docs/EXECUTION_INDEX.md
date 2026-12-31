@@ -9,7 +9,7 @@ for the maintained distribution procedure. This page describes this tree, not a 
 | :--- | :--- |
 | Which version is available? | [Official Releases](https://github.com/zy839971925-zyy/Argentroom/releases) and their attached APKs. The current source version may be newer. |
 | What does this source build? | [App configuration](../app/build.gradle.kts), [version catalog](../gradle/libs.versions.toml), [wrapper](../gradle/wrapper/gradle-wrapper.properties) and module lockfiles. |
-| Which film, paper or preset? | [Stock catalogue](../app/src/main/assets/silverphase/stock_catalog.json), [printing rules](../app/src/main/java/com/argentroom/app/look/SilverPrint.kt), [preset values](PRESETS.md) and [profile provenance](UPSTREAM_PARITY.md). |
+| Which film, paper or preset? | [Stock catalogue](../app/src/main/assets/silverphase/stock_catalog.json), [printing rules](../app/src/main/java/com/argentroom/app/look/catalog/SilverPrint.kt), [preset values](PRESETS.md) and [profile provenance](UPSTREAM_PARITY.md). |
 | What should match? | [Engine fixtures](../tools/parity/run_engine_parity.sh), [maintainer contracts](MAINTAINERS.md) and [mask schema](MASK_JSON_SCHEMA.md). |
 | What changed in the interface? | [Studio styles, permission matrix and fallback checks](STUDIO_STYLES_AND_ACCESS.md). |
 | What changed in Fast export? | [800T strip: timings, pixel comparisons, memory, limitations and replay](PERF_EDGE_EXPORT.md). |

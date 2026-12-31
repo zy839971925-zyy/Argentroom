@@ -53,7 +53,7 @@ def project(root):
     delta = [enclosed(r, 2.) - b for r, b in zip(radii, outer)]
     split = sum(g * (t - b) for g, t, b in zip(delta, target(1.), outer)) / sum(g*g for g in delta)
     print(f'computed near/far: {split:.8f} / {1.-split:.8f}')
-    impl = (root / 'app/src/main/java/com/argentroom/app/render/SceneHighlightTap.kt').read_text()
+    impl = (root / 'app/src/main/java/com/argentroom/app/render/preview/SceneHighlightTap.kt').read_text()
     actual = float(re.search(r'BACKING_NEAR_WEIGHT\s*=\s*(\d+\.\d+)f', impl).group(1))
     if abs(split - actual) > 1.e-5 or not 0. < actual < 1.:
         raise ValueError('Refit the gain-map projection; do not modify the native PSF')
