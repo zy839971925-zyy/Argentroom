@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
+import com.argentroom.app.assertSingleLineInkFits
 import com.argentroom.app.silverphase.SpStyle
 import com.argentroom.app.ui.SpektraTheme
 import java.io.File
@@ -265,12 +266,18 @@ class CameraFocusPlacementTest {
                 assertTrue(before.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
             }
         }
-        assertFalse("queue badge clipped: ${measured.size}, paragraph ${measured.multiParagraph.width}x${measured.multiParagraph.height}, height ${measured.didOverflowHeight}, width ${measured.didOverflowWidth}, lines ${measured.lineCount} / ${measured.layoutInput.constraints}", measured.hasVisualOverflow)
+        assertSingleLineInkFits(measured, "24 queue count")
         compose.runOnIdle { waiting = 100 }
         val threeDigits = compose.onNodeWithText("99+", useUnmergedTree = true).assertIsDisplayed()
         val wide = mutableListOf<TextLayoutResult>()
         threeDigits.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(wide) }
-        assertFalse("bounded badge at double type clipped", wide.single().hasVisualOverflow)
+        if (System.getenv("ARGENTROOM_DESK_PROOFS") == "1") {
+            val dir = File("build/reports/desk-proofs").apply { mkdirs() }
+            dir.resolve("shutter-busy-queue-over99-2x.png").outputStream().use {
+                assertTrue(frame.captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        assertSingleLineInkFits(wide.single(), "99+ queue count")
         compose.runOnIdle { busy = false; waiting = 0 }
         shutter.assertIsEnabled()
         badge.assertDoesNotExist()

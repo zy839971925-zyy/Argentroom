@@ -367,7 +367,10 @@ class SettingsScreenUiTest {
         field.performTextInput("诊断　ＧＰＵ")
         val gpu = str(R.string.settings_gpu_device)
         val dialog = hasAnyAncestor(isDialog())
-        compose.onNode(dialog and hasText(gpu)).assertIsDisplayed()
+        val gpuNode = compose.onNode(dialog and hasText(gpu)).assertIsDisplayed()
+        val logsNode = compose.onNode(dialog and hasText(str(R.string.settings_diag_row))).assertIsDisplayed()
+        assertTrue("specific GPU row must lead the qualified search",
+            gpuNode.fetchSemanticsNode().boundsInRoot.top < logsNode.fetchSemanticsNode().boundsInRoot.top)
         if (System.getenv("ARGENTROOM_STUDIO_PROOFS") == "1") {
             val dir = java.io.File("build/reports/studio").apply { mkdirs() }
             dir.resolve("settings-toolbar-search-mixed-2x.png").outputStream().use {
@@ -384,6 +387,14 @@ class SettingsScreenUiTest {
         compose.onNode(dialog and hasText(str(R.string.screen_settings_start_screen)) and !hasSetTextAction()).assertDoesNotExist()
         // Search and disclosure do not write preferences.
         assertTrue(calls.settings.isEmpty())
+    }
+
+    @Test fun groupQualifiedQueryRanksSpecificControlOverGenericAlias() {
+        val generic=DirectoryTarget(1,"诊断与日志","诊断与错误日志",listOf("GPU"))
+        val specific=DirectoryTarget(2,"诊断与日志","渲染 GPU",emptyList())
+        val query=normalizeSettingsQuery("诊断　ＧＰＵ")
+        val words=query.split(' ')
+        assertTrue(checkNotNull(specific.relevance(query,words)) < checkNotNull(generic.relevance(query,words)))
     }
 
     @Test fun directoryRanksExactTitleAheadOfCategoryAndAliasMatches() {

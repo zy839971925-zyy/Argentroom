@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.argentroom.app.ComposeHostActivityRule
 import com.argentroom.app.R
+import com.argentroom.app.assertSingleLineInkFits
 import com.argentroom.app.silverphase.*
 import com.argentroom.app.ui.SpektraTheme
 import org.junit.Assert.*
@@ -65,8 +66,7 @@ class EditorLatitudeGraphUiTest {
             val results=mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(p,useUnmergedTree=true).assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(results)}
-            val layout=results.single()
-            assertFalse("latitude share $p: ${layout.size}, paragraph ${layout.multiParagraph.width}x${layout.multiParagraph.height}, h=${layout.didOverflowHeight}, w=${layout.didOverflowWidth}; ${layout.layoutInput.constraints}",layout.hasVisualOverflow)
+            assertSingleLineInkFits(results.single(), "latitude share $p")
         }
         compose.runOnIdle { ui=SpLatitudeUi.Ready(latitude,false,pausedByEdit=true) }
         compose.onNodeWithText(app.getString(R.string.sp_latitude_paused)).assertIsDisplayed()
