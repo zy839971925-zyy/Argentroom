@@ -224,6 +224,39 @@ static bool try_gpu_grain_blur(float* out, int width, int height, double sigma,
     return gpu::gaussian_blur_rgb_f32(out, width, height, sg);
 }
 
+// First-layer assignment is the old initialized-double 0.0 + sample.
+// Every subsequent layer adds in the same order, and only the final layer
+// narrows to float. These are pure disjoint per-pixel operations.
+static void accumulate_grain_plane(const float* sample, double* acc, int npix, bool first) {
+    if (first) {
+        spk::parallel_for(0, npix, [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i) acc[i] = 0.0 + static_cast<double>(sample[i]);
+        });
+    } else {
+        spk::parallel_for(0, npix, [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i) acc[i] += sample[i];
+        });
+    }
+}
+
+template <typename Finalize>
+static void finish_grain_plane(const float* sample, const double* acc,
+                               int npix, int channel, float* out, const Finalize& finish) {
+    if (acc == nullptr) {
+        spk::parallel_for(0, npix, [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i)
+                out[static_cast<size_t>(i) * 3 + channel] =
+                    static_cast<float>(finish(0.0 + static_cast<double>(sample[i])));
+        });
+    } else {
+        spk::parallel_for(0, npix, [&](int lo, int hi) {
+            for (int i = lo; i < hi; ++i)
+                out[static_cast<size_t>(i) * 3 + channel] =
+                    static_cast<float>(finish(acc[i] + sample[i]));
+        });
+    }
+}
+
 void apply_grain_to_density(const float* density_cmy, int npix, int width,
                             int height, double pixel_size_um,
                             const GrainParams& grain, float* out) {
@@ -249,40 +282,41 @@ void apply_grain_to_density(const float* density_cmy, int npix, int width,
         if (n_sub > 1) n_ppp[c] /= n_sub;
     }
 
-    // Accumulator per channel-interleaved pixel (the Python code does
-    // density_cmy += density_min before sampling, then out -= density_min after).
-    std::vector<double> acc(static_cast<size_t>(npix) * 3, 0.0);
-    std::vector<float> shifted(static_cast<size_t>(npix));   // one channel plane
-    std::vector<float> layer_out(static_cast<size_t>(npix));
-
-    for (int c = 0; c < 3; ++c) {
-        // density_cmy[:,c] + density_min[c]. Parallel: disjoint writes, so bit-identical.
-        spk::parallel_for(0, npix, [&](int i0, int i1) {
-            for (int i = i0; i < i1; ++i)
-                shifted[i] = static_cast<float>(
-                    static_cast<double>(density_cmy[i * 3 + c]) + grain.density_min[c]);
-        });
-
-        for (int sl = 0; sl < n_sub; ++sl) {
-            uint64_t seed = static_cast<uint64_t>(grain.seed_base[c] + sl * 10 +
-                                                  grain.seed_offset);
-            layer_particle_model(shifted.data(), npix, width, height,
-                                 density_max[c], n_ppp[c], grain.uniformity[c],
-                                 seed, layer_out.data(), generator);
-            {
-                ScopedGrainPhase _p(GrainPhase::Accum);
-                spk::parallel_for(0, npix, [&](int i0, int i1) {
-                    for (int i = i0; i < i1; ++i)
-                        acc[static_cast<size_t>(i) * 3 + c] += layer_out[i];
-                });
+    // One channel at a time. A single draw can overwrite its own shifted
+    // density (layer_particle_model explicitly admits that alias) and needs
+    // no accumulator. Multiple draws retain the one shared density plane
+    // and accumulate in one double plane, not three interleaved planes.
+    // All samples are fully written before reading; cancellation unwinds
+    // without publishing a partial result.
+    {
+        std::unique_ptr<double[]> acc(n_sub > 1 ? new double[static_cast<size_t>(npix)] : nullptr);
+        std::unique_ptr<float[]> shifted(new float[static_cast<size_t>(npix)]);
+        std::unique_ptr<float[]> separate(n_sub > 1 ? new float[static_cast<size_t>(npix)] : nullptr);
+        float* layer = separate ? separate.get() : shifted.get();
+        for (int c = 0; c < 3; ++c) {
+            spk::parallel_for(0, npix, [&](int i0, int i1) {
+                for (int i = i0; i < i1; ++i)
+                    shifted[i] = static_cast<float>(
+                        static_cast<double>(density_cmy[i * 3 + c]) + grain.density_min[c]);
+            });
+            for (int sl = 0; sl < n_sub; ++sl) {
+                uint64_t seed = static_cast<uint64_t>(grain.seed_base[c] + sl * 10 +
+                                                      grain.seed_offset);
+                layer_particle_model(shifted.get(), npix, width, height,
+                                     density_max[c], n_ppp[c], grain.uniformity[c],
+                                     seed, layer, generator);
+                if (sl + 1 == n_sub) {
+                    ScopedGrainPhase _p(GrainPhase::Final);
+                    finish_grain_plane(layer, acc.get(), npix, c, out, [&](double sum) {
+                        return sum / n_sub - grain.density_min[c];
+                    });
+                } else {
+                    ScopedGrainPhase _p(GrainPhase::Accum);
+                    accumulate_grain_plane(layer, acc.get(), npix, sl == 0);
+                }
             }
         }
-        // /= n_sub_layers, then -= density_min[c]
-        for (int i = 0; i < npix; ++i) {
-            double v = acc[static_cast<size_t>(i) * 3 + c] / n_sub - grain.density_min[c];
-            out[i * 3 + c] = static_cast<float>(v);
-        }
-    }
+    } // release the planes before Gaussian or GPU blur scratch becomes live
 
     // Final per-channel Gaussian blur (sigma in pixels). Python threshold: > 0.4.
     if (grain.blur > 0.4) {
@@ -486,69 +520,50 @@ static bool apply_grain_layers_impl(const float* density_cmy_layers, int npix,
         }
     }
 
-    // Try the GPU sampler BEFORE allocating the CPU scratch. `acc` alone is
-    // npix*3 doubles -- 300 MB at 12.5 MP -- and allocating it only to leave it
-    // untouched would hand the memory coordinator a peak that the GPU route was
-    // supposed to remove.
+    // Try the GPU sampler BEFORE allocating any CPU scratch.
     const bool gpu_done = gpu_grain_accumulate(density_cmy_layers, npix, width,
                                                height, dmin_layers, dmax_lay,
                                                n_ppp, pixel_size_um, grain, accumulated,
                                                source);
     if (source && !gpu_done) return false;
 
-    // Accumulator, ONE float64 PLANE (CPU route only). PEAK MEMORY (#300):
-    // channel c of `out` depends only on channel c's three sublayers, so each
-    // channel is summed (0.0 + sl0 + sl1 + sl2, sl ascending, as before) and
-    // narrowed to float into `out` before the next channel starts. `out` is not
-    // read in this loop -- the input is the separate layer buffer -- so writing
-    // it early changes nothing. Two float64 planes fewer, and the plane is
-    // released before micro-structure and blur.
-    std::vector<double> acc;
-    std::vector<float> shifted;    // one sublayer plane
-    std::vector<float> layer_out;
+    // One double accumulation plane plus ONE float plane. Each sublayer's
+    // shifted density is consumed and overwritten in place; its successor
+    // never reuses it. The first/last reductions fold in zero and narrow in
+    // the same order as the original three additions, but remove the extra
+    // zero-fill and final accumulator write/read passes.
     if (!gpu_done) {
-        acc.resize(static_cast<size_t>(npix));
-        shifted.resize(static_cast<size_t>(npix));
-        layer_out.resize(static_cast<size_t>(npix));
-    }
-
-    for (int c = 0; c < 3 && !gpu_done; ++c) {
-        spk::parallel_for(0, npix, [&](int i0, int i1) {
-            for (int i = i0; i < i1; ++i) acc[i] = 0.0;
-        });
-        for (int sl = 0; sl < 3; ++sl) {
-            // density_cmy_layers[:,sl,c] += density_min_layers[sl,c]
-            ScopedGrainPhase _prep(GrainPhase::Prep);
-            spk::parallel_for(0, npix, [&](int i0, int i1) {
-                for (int i = i0; i < i1; ++i) {
-                    float v = density_cmy_layers[static_cast<size_t>(i) * 9 + sl * 3 + c];
-                    shifted[i] = static_cast<float>(static_cast<double>(v) +
-                                                    dmin_layers[sl][c]);
+        std::unique_ptr<double[]> acc(new double[static_cast<size_t>(npix)]);
+        std::unique_ptr<float[]> shifted(new float[static_cast<size_t>(npix)]);
+        for (int c = 0; c < 3; ++c) {
+            for (int sl = 0; sl < 3; ++sl) {
+                {
+                    ScopedGrainPhase _prep(GrainPhase::Prep);
+                    spk::parallel_for(0, npix, [&](int i0, int i1) {
+                        for (int i = i0; i < i1; ++i) {
+                            float v = density_cmy_layers[static_cast<size_t>(i) * 9 + sl * 3 + c];
+                            shifted[i] = static_cast<float>(static_cast<double>(v) +
+                                                            dmin_layers[sl][c]);
+                        }
+                    });
                 }
-            });
-            _prep.stop();
-            uint64_t seed = static_cast<uint64_t>(grain.seed_base[c] + sl * 10 +
-                                                  grain.seed_offset);
-            layer_particle_model(shifted.data(), npix, width, height,
-                                 dmax_lay[sl][c], n_ppp[sl][c], grain.uniformity[c],
-                                 seed, grain.blur_dye_clouds_um, layer_out.data(),
-                                 generator, win_begin, win_end);
-            {
-                ScopedGrainPhase _p(GrainPhase::Accum);
-                spk::parallel_for(0, npix, [&](int i0, int i1) {
-                    for (int i = i0; i < i1; ++i) acc[i] += layer_out[i];
-                });
+                uint64_t seed = static_cast<uint64_t>(grain.seed_base[c] + sl * 10 +
+                                                      grain.seed_offset);
+                layer_particle_model(shifted.get(), npix, width, height,
+                                     dmax_lay[sl][c], n_ppp[sl][c], grain.uniformity[c],
+                                     seed, grain.blur_dye_clouds_um, shifted.get(),
+                                     generator, win_begin, win_end);
+                if (sl == 2) {
+                    ScopedGrainPhase _p(GrainPhase::Final);
+                    finish_grain_plane(shifted.get(), acc.get(), npix, c, out,
+                                       [](double sum) { return sum; });
+                } else {
+                    ScopedGrainPhase _p(GrainPhase::Accum);
+                    accumulate_grain_plane(shifted.get(), acc.get(), npix, sl == 0);
+                }
             }
         }
-        ScopedGrainPhase _p(GrainPhase::Final);
-        spk::parallel_for(0, npix, [&](int i0, int i1) {
-            for (int i = i0; i < i1; ++i)
-                out[static_cast<size_t>(i) * 3 + c] = static_cast<float>(acc[i]);
-        });
-    }
-    { std::vector<double>().swap(acc); }
-    { std::vector<float>().swap(shifted); }
-    { std::vector<float>().swap(layer_out); }
+    } // release both CPU planes before micro-structure and blur
     // The layer buffer's last reader was the loop above (or the GPU accumulate).
     density_cmy_layers = nullptr;
     if (release_layers) release_layers->reset();
