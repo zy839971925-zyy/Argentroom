@@ -17,7 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.heightIn
 import com.argentroom.app.silverphase.spSwapTransition
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +29,7 @@ import com.argentroom.app.silverphase.SpPopIn
 import com.argentroom.app.silverphase.spShimmer
 import com.argentroom.app.silverphase.spPressFeedback
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +51,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -90,6 +90,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -102,10 +104,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -116,6 +121,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +132,39 @@ private val GRID_GAP = 2.dp
 private val GRID_SIDE = 6.dp
 private val JUSTIFIED_ROW_HEIGHT = 128.dp
 private val SQUARE_MIN_CELL = 104.dp
+
+
+/** A gap is not a frame, particularly for the initiating long press. Logical
+ * x mirrors with the actual row in RTL. A drag across spacing keeps its last
+ * real frame; a press beginning on the spacing cannot create a phantom anchor. */
+internal fun libraryFrameIndexAtX(x: Float, side: Float, gap: Float, widths: List<Float>): Int {
+    var left = side
+    for ((index, width) in widths.withIndex()) {
+        if (x >= left && x < left + width) return index
+        left += width + gap
+    }
+    return -1
+}
+
+/** Keep the old comfortable maximum edge speed (~64dp / 48ms), but express
+ * it per second so a 60/90/120Hz display traverses the same distance. Large
+ * held positions beyond the viewport don't accelerate without a bound. */
+internal fun libraryDragEdgeVelocity(
+    y: Float?, thresholdPx: Float, heightPx: Float, canBack: Boolean, canForward: Boolean,
+): Float {
+    if (y == null || !y.isFinite() || !thresholdPx.isFinite() ||
+        !heightPx.isFinite() || thresholdPx <= 0f || heightPx <= 0f) return 0f
+    val edge = minOf(thresholdPx, heightPx * .5f)
+    val distance = when {
+        y < edge && canBack -> -(edge - y).coerceIn(0f, edge)
+        y > heightPx - edge && canForward -> (y - (heightPx - edge)).coerceIn(0f, edge)
+        else -> 0f
+    }
+    return distance / .048f
+}
+
+internal fun libraryDragFrameDelta(velocityPxSec: Float, elapsedNanos: Long): Float =
+    velocityPxSec * (elapsedNanos.coerceIn(0L, 50_000_000L) / 1_000_000_000f)
 
 /** A browse-only viewport survives a missing query result without retaining
  * old interactive rows. The owning screen scopes it to the query and actual
@@ -228,12 +267,9 @@ internal fun LibraryGrid(
                 .firstOrNull { pos.y >= it.offset && pos.y < it.offset + it.size }
                 ?.let { item -> visibleLibraryRow(currentLines, item.index, item.key) }
                 ?.let { row ->
-                    var x = sidePx
-                    row.entries.indices.firstOrNull { i ->
-                        val hit = pos.x >= x && pos.x < x + row.widths[i] + gapPx
-                        x += row.widths[i] + gapPx
-                        hit
-                    }?.let { row.entries[it].documentUri }
+                    row.entries.getOrNull(libraryFrameIndexAtX(
+                        pos.x, sidePx, gapPx, row.widths,
+                    ))?.documentUri
                 }
         }
         // Drag-select (Photos style): hold a frame, then drag across others. The hold itself is
@@ -254,19 +290,30 @@ internal fun LibraryGrid(
                 currentRange(anchor, target, dragBase ?: emptySet())
             }
         }
-        LaunchedEffect(dragPointer != null, edgePx, heightPx) {
-            while (dragPointer != null) {
-                val y = dragPointer?.y ?: break
-                val step = when {
-                    y < edgePx -> -(edgePx - y) / 3f
-                    y > heightPx - edgePx -> (y - (heightPx - edgePx)) / 3f
-                    else -> 0f
+        fun edgeVelocity() = libraryDragEdgeVelocity(
+            dragPointer?.y, edgePx, heightPx,
+            listState.canScrollBackward, listState.canScrollForward,
+        )
+        // Recompose only when entering/leaving an edge (not every pointer
+        // sample). Idle/middle drags and a list's reached boundary need no
+        // frame work. The scroll mutation follows the display's real clock.
+        val edgeDirection by remember(listState, edgePx, heightPx) {
+            derivedStateOf { edgeVelocity().compareTo(0f) }
+        }
+        LaunchedEffect(edgeDirection, listState, edgePx, heightPx) {
+            if (edgeDirection == 0) return@LaunchedEffect
+            listState.scroll(MutatePriority.UserInput) {
+                var previous = withFrameNanos { it }
+                while (true) {
+                    val now = withFrameNanos { it }
+                    val velocity = edgeVelocity()
+                    if (velocity == 0f) break
+                    val delta = libraryDragFrameDelta(velocity, now - previous)
+                    previous = now
+                    if (delta != 0f && scrollBy(delta) != 0f) {
+                        dragPointer?.let(dragTo)
+                    }
                 }
-                if (step != 0f) {
-                    listState.scrollBy(step)
-                    dragPointer?.let(dragTo)
-                }
-                kotlinx.coroutines.delay(16)
             }
         }
         // Where the grid sits on screen. A hold that starts select mode swaps the tab row for
@@ -276,7 +323,7 @@ internal fun LibraryGrid(
         val onScreen: (Offset) -> Offset = { pos ->
             gridCoords[0]?.takeIf { it.isAttached }?.localToRoot(pos) ?: pos
         }
-        val dragSelect = Modifier.pointerInput(Unit) {
+        val dragSelect = Modifier.pointerInput(browsing, rtl) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = frameAt(down.position) ?: return@awaitEachGesture
@@ -285,9 +332,10 @@ internal fun LibraryGrid(
                 val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                     var ended = false
                     while (!ended) {
-                        val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                            .firstOrNull { it.id == down.id }
-                        ended = change == null || !change.pressed ||
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        ended = event.changes.count { it.pressed } > 1 ||
+                            change == null || !change.pressed ||
                             (change.position - down.position).getDistance() > viewConfiguration.touchSlop
                     }
                     true
@@ -307,6 +355,9 @@ internal fun LibraryGrid(
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        // A second finger cancels drag-select instead of making
+                        // the first pointer continue selecting under a pinch.
+                        if (event.changes.count { it.pressed } > 1) break
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         change.consume()
                         if (!change.pressed) break
@@ -331,6 +382,7 @@ internal fun LibraryGrid(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .testTag("ar_library_grid")
                 .onGloballyPositioned { gridCoords[0] = it }
                 .then(dragSelect),
             contentPadding = PaddingValues(
@@ -492,18 +544,43 @@ private fun LibraryCell(
     }
     val press = remember { MutableInteractionSource() }
     val studioTouch = rememberSpHaptics()
-    // Fast-path resting cells without allocating per-cell animation states when not selecting.
-    val inset: androidx.compose.ui.unit.Dp
-    val shape: RoundedCornerShape
-    if (selecting || selected) {
-        val spatial = if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(0.25.dp)
-        inset = animateDpAsState(if (selected) 10.dp else 0.dp, spatial, label = "cellInset").value
-        val corner = animateDpAsState(if (selected) 16.dp else CELL_CORNER, spatial, label = "cellCorner").value
-        shape = RoundedCornerShape(corner)
-    } else {
-        inset = 0.dp
-        shape = CELL_SHAPE
+    // One progress per visible cell, retained across leaving selection
+    // mode. The first selection and final deselection now share the same
+    // reversible spring, instead of constructing/removing a Dp animation at
+    // the destination. Already-selected cells entering the viewport start
+    // settled. Frame reads stay in layout/layer, not composition.
+    val selectionProgress = remember { Animatable(if (selected) 1f else 0f) }
+    LaunchedEffect(selected, reduceMotion) {
+        val target = if (selected) 1f else 0f
+        if (reduceMotion) selectionProgress.snapTo(target)
+        else if (selectionProgress.value != target) {
+            selectionProgress.animateTo(target, SpMotion.smooth028(0.001f))
+        }
     }
+    val returning by remember(selectionProgress) {
+        derivedStateOf { selectionProgress.value > 0f }
+    }
+    val liveProgress: () -> Float = {
+        if (reduceMotion) { if (selected) 1f else 0f }
+        else selectionProgress.value.coerceIn(0f, 1f)
+    }
+    val movingFrame = selected || returning
+    val frameShape = if (movingFrame) Modifier
+        .layout { measurable, constraints ->
+            // Keep the outer cell and its 48dp+ input target completely fixed.
+            // Only the image + badges are remeasured; typography is not scaled.
+            val limit = (minOf(constraints.maxWidth, constraints.maxHeight) - 1).coerceAtLeast(0) / 2
+            val inset = (10.dp * liveProgress()).roundToPx().coerceIn(0, limit)
+            val child = measurable.measure(constraints.offset(-2 * inset, -2 * inset))
+            layout(child.width + 2 * inset, child.height + 2 * inset) {
+                child.placeRelative(inset, inset)
+            }
+        }
+        .graphicsLayer {
+            shape = RoundedCornerShape(CELL_CORNER + (16.dp - CELL_CORNER) * liveProgress())
+            clip = true
+        }
+    else Modifier.clip(CELL_SHAPE)
     Box(
         modifier
             .spPressFeedback(press)
@@ -522,11 +599,11 @@ private fun LibraryCell(
     Box(
         Modifier
             .fillMaxSize()
-            .padding(inset)
-            .clip(shape)
+            .then(frameShape)
+            .testTag("ar_library_cell_frame")
             .then(
-                if (current && !selecting) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                if (current && !selecting && !movingFrame) {
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CELL_SHAPE)
                 } else {
                     Modifier
                 },
