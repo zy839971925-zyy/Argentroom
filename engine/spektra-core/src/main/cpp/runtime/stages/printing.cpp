@@ -23,6 +23,7 @@
 
 #include "gpu/vulkan_compute.h"
 #include "kernels/exp10.h"
+#include "model/spectral_density_pairs.h"
 #include "kernels/exponential_filter.h"
 #include "kernels/lut3d.h"
 #include "kernels/lut3d_cache.h"
@@ -515,6 +516,9 @@ void print_expose(const Profile& film, const Profile& print_profile,
     // True when the integral is precomputed: log_raw in lut_lr from the opt-in
     // enlarger LUT, or (gpu_lr_done) the raw integral in gpu_raw from the GPU.
     const bool lr_precomputed = params.use_enlarger_lut || gpu_lr_done;
+    const auto spectral_pairs = lr_precomputed
+        ? std::vector<SpectralDensityPair>{}
+        : pack_spectral_density_pairs(film.channel_density.data(), film.base_density.data(), S);
 
     // The Python reference runs the whole spectral chain in float64 and stores
     // float32 only at the final write. Mirror that exactly.
@@ -554,15 +558,11 @@ void print_expose(const Profile& film, const Profile& print_profile,
         double raw0 = 0.0, raw1 = 0.0, raw2 = 0.0;
         int l = 0;
         for (; l + kExp10Lanes <= S; l += kExp10Lanes) {
+            const auto& pair = spectral_pairs[l / kExp10Lanes];
             exp10_vd negspec;
-            for (int q = 0; q < kExp10Lanes; ++q) {
-                const float* cd =
-                    film.channel_density.data() + static_cast<size_t>(l + q) * 3;
-                negspec[q] = -(c0 * static_cast<double>(cd[0]) +
-                               c1 * static_cast<double>(cd[1]) +
-                               c2 * static_cast<double>(cd[2]) +
-                               static_cast<double>(film.base_density[l + q]));
-            }
+            for (int q = 0; q < kExp10Lanes; ++q)
+                negspec[q] = -(c0 * pair.d0[q] + c1 * pair.d1[q] +
+                               c2 * pair.d2[q] + pair.base[q]);
             exp10_vd ev = exp10_vec(negspec);
             for (int q = 0; q < kExp10Lanes; ++q) {
                 double light = ev[q] * params.filtered_illuminant[l + q];

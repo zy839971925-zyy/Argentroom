@@ -234,7 +234,11 @@ void contrast_mask_apply_grid(double* y, int height, int frame_y0, const double 
     const std::vector<double>& grid = g.b;
     // 3. Per pixel: bilinear base, bounded shift, gain on the image exposure
     //    only (the pre-flash is re-added unscaled). Coordinates are FRAME rows.
-    parallel_for(0, height, [&](int lo, int hi) {
+    // A row has width independent, log/exp-heavy pixels. The unweighted
+    // scheduler treats a normal 3k-row photo as a tiny loop and serializes
+    // the entire pass. Weight rows, without touching deterministic cell sums
+    // or the arithmetic within any pixel.
+    parallel_for_weighted(0, height, 16LL * width, [&](int lo, int hi) {
         for (int ly = lo; ly < hi; ++ly) {
             const int py = frame_y0 + ly;
             const double v = std::clamp((py + 0.5) * gh / fh - 0.5, 0.0,
