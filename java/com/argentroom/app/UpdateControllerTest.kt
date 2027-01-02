@@ -206,6 +206,31 @@ class UpdateControllerTest {
         c.onAction(UpdateAction.SetAutoCheck(false)); assertFalse(c.state.value.autoDownload)
         b.wait!!.complete(Unit); late(99); assertNull(prefs.prepared); assertEquals(0,b.verifies+b.installs)
     }
+    @Test fun openingHiddenAutoDownloadUsesItsLatestBytesWithoutGlobalProgressEmissions() {
+        val b=Fake().apply{wait=CompletableDeferred()}
+        var nanos=0L
+        prefs.autoCheck=true;prefs.autoDownload=true
+        val c=UpdateController(scope,b,prefs,transferNanos={nanos}){now}
+        c.onAction(UpdateAction.AutoCheck)
+        assertEquals(1,b.downloads)
+        assertNull(c.state.value.offer)
+        val hidden=c.state.value
+        nanos=600_000_000L;b.oldProgress!!(60)
+        assertSame("background progress does not recompose the entire app",hidden,c.state.value)
+        // The transfer is stalled and has no new progress callback. Opening
+        // the dialog must nevertheless show what was really written.
+        c.onAction(UpdateAction.DownloadNow)
+        assertEquals(60L,(c.state.value.offer!!.stage as UpdateStage.Downloading).received)
+        assertEquals(1,b.downloads)
+        nanos=610_000_000L;b.oldProgress!!(0)
+        assertEquals(0L,(c.state.value.offer!!.stage as UpdateStage.Downloading).received)
+        nanos=1_110_000_000L;b.oldProgress!!(20)
+        assertEquals(20L,(c.state.value.offer!!.stage as UpdateStage.Downloading).received)
+        b.wait!!.complete(Unit)
+        assertEquals(UpdateStage.Ready,c.state.value.offer!!.stage)
+        assertEquals(0,b.installs)
+        assertEquals(1,b.verifies)
+    }
     @Test fun currentReleaseNotesAreReadableWithoutMakingItInstallable() {
         prefs.autoCheck=true
         val b=Fake().apply { latest = info.copy(latestTag="v1.3.10",isNewer=false,
