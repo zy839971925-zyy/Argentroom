@@ -58,6 +58,7 @@ internal data class NativeOpticStatus(
     val trace:String?=null,
     val failure:NativeOpticFailure?=null,
     val retryTuple:Boolean=false,
+    val failureDetail:String?=null,
     val lastQueued:Long?=null,
     val released:Boolean=false,
 )
@@ -301,7 +302,7 @@ internal class NativeOpticController private constructor(
         while(true){
             val previous=mutable.value
             if(previous.phase!=NativeOpticPhase.READY||previous.released)return false
-            if(mutable.compareAndSet(previous,previous.copy(phase=NativeOpticPhase.CAPTURING,started=false,trace=trace,failure=null,lastQueued=null)))break
+            if(mutable.compareAndSet(previous,previous.copy(phase=NativeOpticPhase.CAPTURING,started=false,trace=trace,failure=null,failureDetail=null,lastQueued=null)))break
         }
         val review=CameraReviewAttempts.arm()
         val raw=tuple.format==NativeOpticFormat.RAW
@@ -431,21 +432,36 @@ internal class NativeOpticController private constructor(
                 val pixel=sensor.get(C.SENSOR_INFO_PIXEL_ARRAY_SIZE)
                 val buffer=Rect(0,0,image.width,image.height)
                 val imageCrop=image.cropRect
-                val reason=ordinaryGeometryIssue(pixelMode,binning,crop,imageCrop,buffer,pre,pixel,allowActiveAreaCrop=true)
-                log("trace=${pending.trace} geometry=${reason?:"ok"} mode=$pixelMode binning=$binning "+
+                val spuriousBinning=ignoreSpuriousOrdinaryBinning(sensor,pixelMode,binning)
+                val reason=ordinaryGeometryIssue(pixelMode,if(spuriousBinning)false else binning,crop,imageCrop,buffer,pre,pixel,allowActiveAreaCrop=true)
+                log("trace=${pending.trace} geometry=${reason?:"ok"} mode=$pixelMode binning=$binning spuriousFlag=$spuriousBinning "+
                     "rawCrop=$crop bufferCrop=$imageCrop pre=$pre pixels=$pixel actual=${image.width}x${image.height} "+
                     "iso=${result.get(R.SENSOR_SENSITIVITY)} exposureNs=${result.get(R.SENSOR_EXPOSURE_TIME)}")
                 if(reason!=null){
                     pending.stage=reason
                     image.close()
-                    fail(NativeOpticFailure.GEOMETRY,false)
+                    // A single rejected RAW does not invalidate a working preview or
+                    // submit another exposure. The photographer controls the next shot.
+                    abortFlight(pending,NativeOpticFailure.GEOMETRY)
+                    mutable.update{it.copy(phase=NativeOpticPhase.READY,started=false,
+                        failure=NativeOpticFailure.GEOMETRY,
+                        failureDetail="${reason} · ${buffer.width()}×${buffer.height()} · pixelMode=$pixelMode · binning=$binning")}
+                    if(closeRequested.get())stop()
                     return
                 }
                 // The complete pixel-array buffer may legitimately mark
                 // only its calibrated active area as valid. Keep the full
                 // plane; independently require the DNG to encode that exact
                 // ActiveArea whenever this narrow geometry exception is used.
-                val activeArea=imageCrop.takeUnless{it==buffer}?.let{listOf(it.top,it.left,it.bottom,it.right)}
+                val activeArea=when {
+                    // AOSP DngCreator normalizes a pre-correction-only frame's origin.
+                    // Cross-check the actual emitted ActiveArea as well as the CFA and
+                    // sampled pixels before admitting the contradictory HAL flag.
+                    spuriousBinning && pre!=null && pre.width()==buffer.width() && pre.height()==buffer.height()->buffer
+                    spuriousBinning && pre!=null->pre
+                    imageCrop!=buffer->imageCrop
+                    else->null
+                }?.let{listOf(it.top,it.left,it.bottom,it.right)}
                 writeRaw(pending,result,image,activeArea)
                 pending.completedFile=true
                 val native=focal?.let{
@@ -497,7 +513,7 @@ internal class NativeOpticController private constructor(
         val digest=MessageDigest.getInstance("SHA-256")
         FileOutputStream(target.part).use{file->
             val bytes=DigestOutputStream(file,digest)
-            DngCreator(c,result).use{writer->
+            com.argentroom.app.camera.calibratedDngCreator(c,result).use{writer->
                 writer.setOrientation(pending.orientation)
                 if(nativeDirectRaw16Supported(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride)){
                     writer.writeImage(bytes,image)

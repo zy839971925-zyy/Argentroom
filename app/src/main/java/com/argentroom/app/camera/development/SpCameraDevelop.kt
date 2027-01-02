@@ -685,7 +685,7 @@ internal object SpCameraDevelop {
             }
         }.getOrElse{
             if(it is CancellationException)throw it
-            Diag.w("camera private retention failed: ${it.javaClass.simpleName}")
+            Diag.w("camera private retention failed: ${retentionErrorCode(it)} trace=${validCaptureTrace(p.recipe.shotSettings?.shutterEvidence?.trace)} stage=retain_completed")
             setShot(p.id){shot->shot.copy(phase=SpShotPhase.RETAIN_FAILED,failed=true)}
             return
         }
@@ -728,8 +728,21 @@ internal object SpCameraDevelop {
                 setShot(p.id) { it.copy(original=uri,name=file.name,rawUnavailable=missingRaw,
                     retainOnlyRaw=it.retainOnlyRaw&&!missingRaw) }
                 uri
-            }.onFailure { Diag.w("camera could not keep original: ${it.javaClass.simpleName}") }.getOrNull()
+            }.onFailure {
+                if(it is CancellationException)throw it
+                Diag.w("camera could not keep original: ${retentionErrorCode(it)} trace=${validCaptureTrace(p.recipe.shotSettings?.shutterEvidence?.trace)} stage=keep_original")
+            }.getOrNull()
         }
+
+    // Expose kernel errno when present without dumping directory names, URIs or EXIF.
+    private fun retentionErrorCode(error:Throwable):String {
+        var cause:Throwable?=error
+        repeat(8){
+            if(cause is android.system.ErrnoException)return "${error.javaClass.simpleName}:errno=${(cause as android.system.ErrnoException).errno}"
+            cause=cause?.cause ?: return error.javaClass.simpleName
+        }
+        return error.javaClass.simpleName
+    }
 
     private data class DevelopResult(val runId: Long, val outcome: ExportTerminalOutcome)
 

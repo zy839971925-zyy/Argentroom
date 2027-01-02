@@ -50,4 +50,6 @@
     <string name="camera_system_wait_camera">正在等待系统相机返回…</string>
     <string name="camera_system_wait_document">正在等待你的文件选择…</string>
     <string name="camera_system_reading">正在读取选中的原片…</string>
+    <string name="camera_raw_not_saved_details">本张 RAW 未保存 · 查看原因</string>
+    <string name="camera_raw_try_other_readout">尝试此镜头的另一种 RAW 读出</string>
 </resources>

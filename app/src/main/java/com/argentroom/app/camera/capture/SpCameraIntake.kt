@@ -122,7 +122,7 @@ internal object SpCameraIntake {
                     // CameraX can still expose/write the claimed private paths.
                     // Missing optional recovery receipt is not a RAW capability
                     // failure; no incomplete source is granted publication.
-                    Diag.w("ordinary shutter receipt unavailable: ${it.javaClass.simpleName}")
+                    Diag.w("ordinary shutter receipt unavailable: ${it.javaClass.simpleName} trace=$trace plan=${settings.shutterEvidence?.plan?.wire}")
                 }
                 val intake=freshRequest?.let{checkNotNull(FreshPairRecovery.forAdmittedCapture(files))}
                 val handler = Save(app, token, files, shutterRecipe, raw, useRawDevelop, appOnly,reservation,intake)

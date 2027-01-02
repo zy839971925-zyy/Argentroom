@@ -100,6 +100,20 @@ internal fun nativeOpticAttempts(module: NativeOpticModule, format: NativeOpticF
     return preferred + alternates.sortedByDescending{it.image.area()}.take(8-preferred.size)
 }
 
+/** After a *still* rejection, changing only preview size would retry the
+ * same readout. Offer the next different output on this exact sensor, only
+ * when the photographer asks. Never select JPEG or fire the shutter here. */
+internal fun nextNativeRawReadout(attempts:List<NativeOpticTuple>,current:Int):Int? {
+    val previous=attempts.getOrNull(current)?:return null
+    if(previous.format!=NativeOpticFormat.RAW)return null
+    return (current+1 until attempts.size).firstOrNull{n->
+        val next=attempts[n]
+        next.format==previous.format && next.route.sensor==previous.route.sensor &&
+            (next.image!=previous.image || next.route.parent!=previous.route.parent ||
+                next.route.child!=previous.route.child)
+    }
+}
+
 internal fun nativeBayerPattern(cfa:Int?):List<Int>?=when(cfa){
     CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB->listOf(0,1,1,2)
     CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG->listOf(1,0,2,1)
@@ -227,6 +241,22 @@ internal fun nativeFocalContradicts(advertised:List<Float>, observed:Float?):Boo
     val choices=advertised.filter{it.isFinite()&&it>0f}
     val focal=observed?.takeIf{it.isFinite()&&it>0f}?:return false
     return choices.isNotEmpty() && choices.none { abs(it-focal)<=maxOf(.1f,it*.05f) }
+}
+
+/** Use the selected physical sensor's own characteristics, not its logical parent.
+ * Unknown metadata or evidence of an actual grouped pattern stays conservative. */
+internal fun ignoreSpuriousOrdinaryBinning(c:CameraCharacteristics,mode:Int?,reported:Boolean?):Boolean {
+    if(Build.VERSION.SDK_INT<31 || reported!=true)return false
+    return runCatching {
+        val caps=c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?:return false
+        val factor=c.get(CameraCharacteristics.SENSOR_INFO_BINNING_FACTOR)
+        contradictoryOrdinaryBinningFlag(reported,mode==CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT,
+            CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW in caps &&
+                nativeBayerPattern(c.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT))!=null,
+            CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR in caps,
+            CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_REMOSAIC_REPROCESSING in caps,
+            factor?.width,factor?.height)
+    }.getOrDefault(false)
 }
 
 /** Only for DEFAULT, non-CROPPED_RAW tuples from nativeDngNormalSizes.

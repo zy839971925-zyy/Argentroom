@@ -241,6 +241,22 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
             val c = calibration.characteristics
             val r = calibration.result
             if (!supportedNormalRaw(c, r, image.width, image.height)) return Outcome.Refused("stream-geometry")
+            // Validate the contradictory OEM flag on this *same-frame* source,
+            // not the currently active preview lens. Absent a true flag the
+            // legacy Fresh path is unchanged, including its permissive shutter.
+            val expectedActive=if(Build.VERSION.SDK_INT>=31 && r.get(R.SENSOR_RAW_BINNING_FACTOR_USED)==true){
+                val mode=r.get(R.SENSOR_PIXEL_MODE)
+                if(!com.argentroom.app.camera.ignoreSpuriousOrdinaryBinning(c,mode,true))
+                    return Outcome.Refused("raw-binning")
+                val full=Rect(0,0,image.width,image.height)
+                val pre=c.get(C.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)
+                val crop=if(Build.VERSION.SDK_INT>=34)r.get(R.SCALER_RAW_CROP_REGION)else null
+                val issue=com.argentroom.app.camera.ordinaryGeometryIssue(mode,false,crop,image.cropRect,full,pre,
+                    c.get(C.SENSOR_INFO_PIXEL_ARRAY_SIZE),allowActiveAreaCrop=true)
+                if(issue!=null)return Outcome.Refused(issue)
+                pre?.let{if(it.width()==image.width && it.height()==image.height)full else it}
+                    ?.let{listOf(it.top,it.left,it.bottom,it.right)}
+            }else null
             val exposure = r.get(R.SENSOR_EXPOSURE_TIME)?.takeIf { it > 0 } ?: return Outcome.Refused("exposure-missing")
             val iso = r.get(R.SENSOR_SENSITIVITY)?.takeIf { it > 0 } ?: return Outcome.Refused("iso-missing")
             // Use the exact backing RAW_SENSOR plane, including the
@@ -270,7 +286,7 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
                 reserve=rawStage?.let{stage->{stage.begin()}}) { out ->
                 // One writer for one actual sensor result, never previous
                 // shot metadata. Standard Android's direct/stream API only.
-                DngCreator(c, r).use { creator ->
+                com.argentroom.app.camera.calibratedDngCreator(c, r).use { creator ->
                     creator.setOrientation(orientation)
                     if(nativeDirectRaw16Supported(plane.buffer,image.width,image.height,
                             plane.rowStride,plane.pixelStride)){
@@ -288,7 +304,7 @@ internal class FreshCameraXRawProof(private val getCharacteristics: (String) -> 
                     if(!com.argentroom.app.camera.maxraw.verifyMaximumBayerDng(stage.file,
                         com.argentroom.app.camera.maxraw.RawSize(image.width,image.height),cfa))
                         Outcome.Refused("dng-geometry")
-                    else if(!NativeDngSamples.verify(stage.file,image.width,image.height,samples))
+                    else if(!NativeDngSamples.verify(stage.file,image.width,image.height,samples,expectedActive))
                         Outcome.Refused("dng-samples")
                     else Outcome.Written(stage, receipt)
                 }

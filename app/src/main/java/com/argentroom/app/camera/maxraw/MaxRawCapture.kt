@@ -860,21 +860,30 @@ internal object MaxRawCapture {
             val digest = MessageDigest.getInstance("SHA-256")
             var completeFile = false
             try {
-                // Only the experimental MAX route uses this independent writer witness.
-                val maxPlane=if(normal==null)i.planes.single()else null
-                val maxSamples=maxPlane?.let{NativeDngSamples.fromPlane(it.buffer,i.width,i.height,it.rowStride,it.pixelStride)}
+                // Ordinary zoomed RAW comes from the same Android Image transport:
+                // its final row may legally omit padding too. Keep all routes on
+                // the verified, bounded-memory writer, never shoot a second frame.
+                val rawPlane=i.planes.single()
+                val direct=nativeDirectRaw16Supported(rawPlane.buffer,i.width,i.height,rawPlane.rowStride,rawPlane.pixelStride)
+                val contradictory=normal!=null && Build.VERSION.SDK_INT>=31 &&
+                    com.argentroom.app.camera.ignoreSpuriousOrdinaryBinning(calibration,r.get(R.SENSOR_PIXEL_MODE),r.get(R.SENSOR_RAW_BINNING_FACTOR_USED))
+                // Preserve the ordinary direct writer's cost. Independently check
+                // sample words when accepting an unusual buffer or metadata.
+                val rawSamples=if(normal==null || !direct || contradictory)
+                    NativeDngSamples.fromPlane(rawPlane.buffer,i.width,i.height,rawPlane.rowStride,rawPlane.pixelStride)
+                    else null
                 FileOutputStream(tmp).use { stream ->
                     val hashing = DigestOutputStream(stream, digest)
-                    DngCreator(calibration, r).use { creator ->
+                    com.argentroom.app.camera.calibratedDngCreator(calibration, r).use { creator ->
                         creator.setOrientation(spec.exifOrientation)
-                        if(maxPlane==null||nativeDirectRaw16Supported(maxPlane.buffer,i.width,i.height,maxPlane.rowStride,maxPlane.pixelStride)){
+                        if(direct){
                             creator.writeImage(hashing,i)
                         }else{
                             // DngCreator JNI direct capacity requires all last-row
                             // padding even when Android Image.Plane lawfully omits
                             // it. Stream the exact existing words without a new
                             // full-frame memory copy or interpreting packed RAW.
-                            NativeRaw16InputStream(maxPlane.buffer,i.width,i.height,maxPlane.rowStride,maxPlane.pixelStride).use{
+                            NativeRaw16InputStream(rawPlane.buffer,i.width,i.height,rawPlane.rowStride,rawPlane.pixelStride).use{
                                 creator.writeInputStream(hashing,android.util.Size(i.width,i.height),it,0)
                             }
                         }
@@ -897,7 +906,7 @@ internal object MaxRawCapture {
                     val maximum=if(normal==null)MaximumDngExpectation(
                         maximumGeometry(calibration)?:error("DNG geometry"),spec.exifOrientation,spec.expectedFocalMm)else null
                     check(verifyMaximumBayerDng(tmp,spec.size,pattern,normal,maximum)) { "DNG metadata mismatch" }
-                    if(maxSamples!=null)check(NativeDngSamples.verify(tmp,spec.size.width,spec.size.height,maxSamples)) { "DNG sample mismatch" }
+                    if(rawSamples!=null)check(NativeDngSamples.verify(tmp,spec.size.width,spec.size.height,rawSamples)) { "DNG sample mismatch" }
                 }
                 completeFile = true
                 val sha=digest.digest().rawDigestHex()

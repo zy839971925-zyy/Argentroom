@@ -171,9 +171,12 @@ internal object NormalRawCamera {
             (Build.VERSION.SDK_INT >= 31 && (r.get(R.SCALER_ROTATE_AND_CROP) ?: 0) != M.SCALER_ROTATE_AND_CROP_NONE))
             throw NormalRawRejected("raw_3a")
         val rawRegion=if(Build.VERSION.SDK_INT>=34)r.get(R.SCALER_RAW_CROP_REGION)else null
+        val pixelMode=if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_PIXEL_MODE)else null
+        val reportedBinning=if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_RAW_BINNING_FACTOR_USED)else null
+        val effectiveBinning=reportedBinning==true &&
+            !com.argentroom.app.camera.ignoreSpuriousOrdinaryBinning(c,pixelMode,reportedBinning)
         val geometry=com.argentroom.app.camera.ordinaryGeometryIssue(
-            if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_PIXEL_MODE)else null,
-            if(Build.VERSION.SDK_INT>=31)r.get(R.SENSOR_RAW_BINNING_FACTOR_USED)else null,
+            pixelMode,effectiveBinning,
             rawRegion,i.cropRect,Rect(0,0,i.width,i.height),
             c.get(C.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE),c.get(C.SENSOR_INFO_PIXEL_ARRAY_SIZE))
         if(geometry!=null){
@@ -182,7 +185,7 @@ internal object NormalRawCamera {
         }
         normalFrameFailure(mode, id, r.get(R.LENS_FOCAL_LENGTH), r.get(R.SENSOR_TIMESTAMP),
             i.timestamp, RawSize(i.width,i.height), r.get(R.SCALER_CROP_REGION) == Rect(0,0,full.width(),full.height()),
-            zoom, defaultMode(c,r), Build.VERSION.SDK_INT >= 31 && r.get(R.SENSOR_RAW_BINNING_FACTOR_USED) == true,
+            zoom, defaultMode(c,r), effectiveBinning,
             false /* already checked in sensor coordinates */)?.let { throw NormalRawRejected(it) }
         return r
     }

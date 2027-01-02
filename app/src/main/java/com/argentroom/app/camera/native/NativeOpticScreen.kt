@@ -247,7 +247,7 @@ internal fun NativeOpticContent(
     }
     val editable=resumed&&!busy&&!presetOpen&&!waitEditor&&navigation==NativeNavigation.NONE&&
         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-    val canShoot=ready&&editable&&film!=null&&!selectOpen&&!creativeOpen&&developing<CAMERA_QUEUE_LIMIT
+    val canShoot=ready&&editable&&film!=null&&!selectOpen&&!diagnosticOpen&&!creativeOpen&&developing<CAMERA_QUEUE_LIMIT
     fun shoot(){
         if(!canShoot)return
         val active=controller?:return
@@ -359,6 +359,11 @@ internal fun NativeOpticContent(
                 // Small, essential capture-state and readout-limit text
                 // needs WCAG AA contrast on the fixed dark CameraBench.
                 val readableNote=SpStyle.primary.copy(alpha=.70f)
+                if(status?.phase==NativeOpticPhase.READY && status.failure==NativeOpticFailure.GEOMETRY){
+                    TextButton(onClick={diagnosticOpen=true},modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite }){
+                        Text(stringResource(R.string.camera_raw_not_saved_details))
+                    }
+                }
                 Text(stringResource(R.string.camera_native_optics_original_finder),style=SpDesign.help,color=readableNote)
                 Text(stringResource(R.string.camera_native_optics_limit),style=SpDesign.help,color=readableNote)
                 if(tuple!=null&&!tuple.previewMatchesStill)Text(stringResource(R.string.camera_native_optics_preview_aspect),
@@ -380,8 +385,23 @@ internal fun NativeOpticContent(
     )
     if(diagnosticOpen)AlertDialog(onDismissRequest={diagnosticOpen=false},
         title={Text(stringResource(R.string.camera_native_optics_failure_details))},
-        text={Text(listOfNotNull(nativeFailureText(status?.failure),status?.trace?.let{"#$it"},
-            status?.failure?.name).joinToString("\n"))},
+        text={Column(Modifier.verticalScroll(rememberScrollState())){
+            Text(listOfNotNull(nativeFailureText(status?.failure),status?.failureDetail,
+                status?.trace?.let{"#$it"},status?.failure?.name).joinToString("\n"))
+            if(status?.failure==NativeOpticFailure.GEOMETRY){
+                nextNativeRawReadout(attempts,attemptIndex)?.let { index->
+                    TextButton(onClick={diagnosticOpen=false;attemptIndex=index}){
+                        Text(stringResource(R.string.camera_raw_try_other_readout))
+                    }
+                }
+                if(module?.jpegAdvertised==true)TextButton(onClick={diagnosticOpen=false;format=NativeOpticFormat.JPEG}){
+                    Text(stringResource(R.string.camera_switch_jpeg))
+                }
+                TextButton(onClick={diagnosticOpen=false;onSystemCamera(NativeOpticBookmark(chosen,format,exposure,filmicLc))}){
+                    Text(stringResource(R.string.camera_system_title))
+                }
+            }
+        }},
         confirmButton={TextButton(onClick={diagnosticOpen=false}){Text(stringResource(android.R.string.ok))}})
     if(selectOpen)NativeOpticPicker(catalog.orEmpty(),chosen,format,onDismiss={selectOpen=false},loading=catalog==null){
         chosen=it.sensor;selectOpen=false;touch.select()

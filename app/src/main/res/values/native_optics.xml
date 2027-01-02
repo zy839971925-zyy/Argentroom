@@ -50,4 +50,6 @@
     <string name="camera_system_wait_camera">Waiting for the system camera to return…</string>
     <string name="camera_system_wait_document">Waiting for your file selection…</string>
     <string name="camera_system_reading">Reading the selected original…</string>
+    <string name="camera_raw_not_saved_details">RAW not saved · Details</string>
+    <string name="camera_raw_try_other_readout">Try another RAW readout on this lens</string>
 </resources>

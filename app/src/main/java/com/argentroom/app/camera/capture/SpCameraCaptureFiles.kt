@@ -188,7 +188,7 @@ internal class SpCameraCaptureFiles(
      * durability proof must not prevent the basic exposure. This is an
      * admission record only, never a permit to publish a partial image. */
     fun recordOrdinaryShutter(request: Request) = synchronized(retentionGate) {
-        require(request.shotSettings != null && !request.dedicatedRawOnly && !request.shotSettings.requiresRawOriginal())
+        require(request.isOrdinaryArchiveRequest())
         check(claim.isFile) { "camera capture identity was not reserved" }
         ordinaryAdmission=true
         val dir=checkNotNull(shutter.parentFile)
@@ -203,6 +203,23 @@ internal class SpCameraCaptureFiles(
             move(shutterTemporary, shutter)
             runCatching { originalPromotion.syncDirectory(dir) }
         } finally { shutterTemporary.delete() }
+    }
+
+    // Archiving a completed callback does not grant permission to develop it.
+    // A logical-camera RAW at digital zoom may require companion-field proof;
+    // the private receipt must still be written BEFORE that proof is available.
+    private fun Request.isOrdinaryArchiveRequest():Boolean {
+        val settings=shotSettings ?: return false
+        if(dedicatedRawOnly)return false
+        val shutter=settings.shutterEvidence ?: return !settings.requiresRawOriginal()
+        if(shutter.strictRaw)return false
+        return when(shutter.plan) {
+            CapturePlanRoute.FRONT,CapturePlanRoute.UNSUPPORTED,CapturePlanRoute.JPEG,
+            CapturePlanRoute.BIND_REFUSED,CapturePlanRoute.BOUND_JPEG,CapturePlanRoute.UNCONFIRMED,
+            CapturePlanRoute.NO_LENS_RAW,CapturePlanRoute.CROP,CapturePlanRoute.OPTICAL,
+            CapturePlanRoute.ZOOM_JPEG,CapturePlanRoute.UNITY->true
+            else->false // Dedicated native, fresh-pair and burst writers have their own receipts.
+        }
     }
 
     /** Native multi-optic route uses only Android-permitted private rename.
@@ -427,7 +444,7 @@ internal class SpCameraCaptureFiles(
         val source=if(raw)dng else jpeg
         val hadStage=source.isFile
         val compatibility=claim.isFile && (ordinaryAdmission || readShutter()?.let {
-            !it.dedicatedRawOnly && it.shotSettings?.shutterEvidence?.strictRaw==false
+            it.shotSettings?.shutterEvidence!=null && it.isOrdinaryArchiveRequest()
         }==true)
         val claimed=claimedPlan()?.let {
             when(it){
