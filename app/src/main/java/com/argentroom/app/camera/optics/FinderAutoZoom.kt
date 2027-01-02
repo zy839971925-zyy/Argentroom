@@ -56,7 +56,15 @@ internal class FinderAutoZoom(anchors: List<OpticAnchor>) {
     private fun reachable(value: Float) = home?.let { reachableZoom(available, value, it, measured) } ?: value
     val pending get() = switching || dragging || tap != null || target != null
 
-    fun begin() { retryMarks = null; tap = null; dragging = true }
+    fun begin() {
+        // Pinch delivers a factor on every move, not a separate "down"
+        // callback. Only one physical rebind retry is allowed per gesture;
+        // a second input frame must not re-arm the just-failed route.
+        if (dragging) return
+        retryMarks = null
+        tap = null
+        dragging = true
+    }
     fun move(value: Float, lens: CameraLens?, limit: ClosedFloatingPointRange<Float>?) {
         if (!value.isFinite() || value <= 0f) return
         val framed = reachable(value)

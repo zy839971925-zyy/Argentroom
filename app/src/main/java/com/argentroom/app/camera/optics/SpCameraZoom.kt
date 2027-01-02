@@ -109,12 +109,21 @@ internal fun CameraZoomRing(
     val active by rememberUpdatedState(enabled)
     val cancel by rememberUpdatedState(onDragCancel)
     val dragNotify by rememberUpdatedState(onDraggingChange)
-    var intent by remember(track) { mutableStateOf<Float?>(null) }
+    val pinnedKey=opticalModule(pinned)
+    val currentTrack by rememberUpdatedState(track)
+    val currentBounds by rememberUpdatedState(low..high)
+    val currentAnchors by rememberUpdatedState(anchors)
+    val currentDensity by rememberUpdatedState(density.density)
+    // The parent keys this widget by the finder gesture owner, not each
+    // temporary CameraX physical binding. Explicitly selecting another
+    // pinned module, turning RTL on, or disabling input still cancels it.
+    var intent by remember(pinnedKey) { mutableStateOf<Float?>(null) }
     val dragging = intent != null
     val awaiting = pendingRatio?.takeIf { it.isFinite() && it in low..high }
     // CameraX zoomState can lag (or lead an acknowledgement). A pending
     // target is labelled as a request, never as proof of a still or lens.
-    val shown = intent ?: awaiting ?: ratio
+    val startingRatio by rememberUpdatedState(awaiting ?: ratio)
+    val shown = intent?.coerceIn(track.low,track.high) ?: awaiting ?: ratio
     val requestLabel=stringResource(R.string.camera_zoom_target)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val slots = (maxWidth / SpDesign.hitSize).toInt().coerceIn(1, 4)
@@ -174,20 +183,24 @@ internal fun CameraZoomRing(
                         true
                     }
                 }
-                // Never key pointerInput on animated `rotation`, otherwise rotating
-                // the phone cancels an active zoom drag on every animation frame.
-                .pointerInput(track, enabled, rtl, width,low,high) {
+                // Range/anchor/width/rotation changes during a physical
+                // handoff are data, not a new touch owner. Compose restarts
+                // a pointerInput coroutine on each changed key, so consume
+                // the latest range via rememberUpdatedState instead.
+                .pointerInput(enabled, rtl, pinnedKey) {
                     if (!enabled) return@pointerInput
                     coroutineScope {
-                        var gesture: SpZoomTrack.Gesture? = null
+                        var gesture: StableZoomDrag? = null
                         var frame: Job? = null
                         fun end(commit: Boolean) {
                             frame?.cancel()
                             frame = null
-                            val target=gesture?.requested
+                            val target=gesture?.target(currentTrack)
+                            val range=currentBounds
                             val optical=if(commit&&active&&target!=null)
-                                externalOpticAtRelease(anchors,pinned!=null,low,high,target)else null
-                            if (commit && active && optical==null) gesture?.drain()?.let { request(it.coerceIn(low,high)) }
+                                externalOpticAtRelease(currentAnchors,pinnedKey!=null,range.start,range.endInclusive,target)else null
+                            if (commit && active && optical==null)
+                                gesture?.drain(currentTrack,range.start,range.endInclusive)?.let(request)
                             val wasDragging = gesture != null || intent != null
                             gesture = null
                             intent = null
@@ -199,8 +212,10 @@ internal fun CameraZoomRing(
                         try {
                             detectHorizontalDragGestures(
                                 onDragStart = {
-                                    gesture = track.Gesture(current)
-                                    intent = current
+                                    // Begin from the displayed pending intent, if
+                                    // one exists, rather than a delayed sensor readout.
+                                    gesture = StableZoomDrag(currentTrack,startingRatio)
+                                    intent = gesture?.target(currentTrack)
                                     dragNotify(true)
                                 },
                                 onDragEnd = { end(true) },
@@ -208,12 +223,15 @@ internal fun CameraZoomRing(
                             ) { change, dx ->
                                 val turn = gesture ?: return@detectHorizontalDragGestures
                                 change.consume()
-                                intent = turn.move(dx * sign / density.density)
+                                intent = turn.move(currentTrack,dx * sign / currentDensity)
                                 if (turn.tick && active) tactile()
                                 if (frame?.isActive != true) {
                                     frame = launch {
                                         withFrameNanos { }
-                                        if (gesture === turn && active) turn.drain()?.let { request(it.coerceIn(low,high)) }
+                                        if (gesture === turn && active) {
+                                            val range=currentBounds
+                                            turn.drain(currentTrack,range.start,range.endInclusive)?.let(request)
+                                        }
                                     }
                                 }
                             }

@@ -76,6 +76,44 @@ internal class SpZoomTrack private constructor(val low: Float, val high: Float, 
 }
 
 
+/**
+ * One drag owns its accumulated log-space intent, even while a newly bound
+ * optical route reports a different real zoom range. Rebase at that intent
+ * (or the new boundary), never at lagging ZoomState. Distinguish the
+ * gesture's extended optical range from CameraControl's actual range:
+ * only clamped, changed absolute commands leave this mailbox.
+ */
+internal class StableZoomDrag(initialTrack:SpZoomTrack, initial:Float) {
+    private var track=initialTrack
+    private var gesture=track.Gesture(initial)
+    private var lastSent=gesture.requested
+
+    val tick get()=gesture.tick
+
+    private fun rebase(next:SpZoomTrack) {
+        if(next===track)return
+        gesture=next.Gesture(gesture.requested)
+        track=next
+    }
+
+    fun move(next:SpZoomTrack, dp:Float):Float {
+        rebase(next)
+        return gesture.move(dp)
+    }
+
+    fun target(next:SpZoomTrack):Float {
+        rebase(next)
+        return gesture.requested
+    }
+
+    fun drain(next:SpZoomTrack, actualLow:Float, actualHigh:Float):Float? {
+        val value=target(next).coerceIn(actualLow,actualHigh)
+        if(value==lastSent)return null
+        lastSent=value
+        return value
+    }
+}
+
 /** Main-thread mailbox for gesture intents, not a synthetic sensor readout.
  * Offer returns true only for an empty mailbox; the caller posts one vsync.
  * A clean release drains the exact trailing value; a removed/rebound view
