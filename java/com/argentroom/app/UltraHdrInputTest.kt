@@ -3,7 +3,10 @@ package com.argentroom.app
 
 import com.argentroom.app.render.AlphaGainPlane
 import com.argentroom.app.render.GainMapParams
+import com.argentroom.app.render.GainMapColumnPlan
+import com.argentroom.app.render.gainMapRepeatEvidence
 import com.argentroom.app.render.convertSdrBandWithGainMap
+import com.argentroom.app.render.convertSdrBandWithGainMapPlan
 import com.argentroom.app.render.reconstructHdrChannel
 import com.argentroom.app.render.sampleBilinearGain
 import com.argentroom.app.render.unpackAlphaGain
@@ -214,6 +217,11 @@ class UltraHdrInputTest {
                     val whole = initial.copyOf()
                     convertSdrBandWithGainMap(pixels,width,height,0,height,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,whole,linear)
                     for (i in whole.indices) assertEquals(expected[i].toRawBits(),whole[i].toRawBits())
+                    val columns=GainMapColumnPlan(width,gw)
+                    val repeated=initial.copyOf()
+                    convertSdrBandWithGainMapPlan(pixels,width,height,0,height,gain,gw,gh,mono,p,
+                        srgbLut,srgbToProPhoto,repeated,linear,repeatedColumns=columns)
+                    for (i in repeated.indices) assertEquals(expected[i].toRawBits(),repeated[i].toRawBits())
                     if (mono) {
                         val stride = gw + 5
                         val bytes = ByteArray(stride * gh) { 77 }
@@ -226,6 +234,10 @@ class UltraHdrInputTest {
                             compact,linear,AlphaGainPlane(bytes,gw,gh,stride)
                         )
                         for (i in compact.indices) assertEquals(expected[i].toRawBits(),compact[i].toRawBits())
+                        val repeatedAlpha=initial.copyOf()
+                        convertSdrBandWithGainMapPlan(pixels,width,height,0,height,intArrayOf(),gw,gh,true,p,
+                            srgbLut,srgbToProPhoto,repeatedAlpha,linear,AlphaGainPlane(bytes,gw,gh,stride),columns)
+                        for(i in repeatedAlpha.indices)assertEquals(expected[i].toRawBits(),repeatedAlpha[i].toRawBits())
                     }
                     var start = 0
                     while (start < height) {
@@ -234,6 +246,10 @@ class UltraHdrInputTest {
                         val base = pixels.copyOfRange(start*width,(start+rows)*width)
                         convertSdrBandWithGainMap(base,width,rows,start,height,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,band,linear)
                         for (i in band.indices) assertEquals(expected[start*width*3+i].toRawBits(),band[i].toRawBits())
+                        val repeatedBand=initial.copyOfRange(start*width*3,(start+rows)*width*3)
+                        convertSdrBandWithGainMapPlan(base,width,rows,start,height,gain,gw,gh,mono,p,
+                            srgbLut,srgbToProPhoto,repeatedBand,linear,repeatedColumns=columns)
+                        for(i in repeatedBand.indices)assertEquals(expected[start*width*3+i].toRawBits(),repeatedBand[i].toRawBits())
                         start += rows
                     }
                 }
@@ -255,6 +271,44 @@ class UltraHdrInputTest {
                 // No partially constructed plane reaches the sampler.
             }
         }
+    }
+
+
+    @Test fun onlyRepeatedCodeEvidenceAdmitsTheFastRoute() {
+        assertTrue(gainMapRepeatEvidence(intArrayOf(0xff010101.toInt()),1,1,false))
+        val w=127;val h=89
+        val flat=IntArray(w*h){i->(i shl 24) or 0x345678}
+        assertTrue("RGB gain alpha does not count",gainMapRepeatEvidence(flat,w,h,false))
+        val random=kotlin.random.Random(181059)
+        val highEntropy=IntArray(w*h){random.nextInt()}
+        assertFalse(gainMapRepeatEvidence(highEntropy,w,h,false))
+        assertFalse(gainMapRepeatEvidence(highEntropy,w,h,true))
+        val stride=w+7
+        val bytes=ByteArray(stride*h){i->if(i%stride<w)95 else (i and 255).toByte()}
+        assertTrue("ALPHA_8 padding is not gain data",gainMapRepeatEvidence(
+            intArrayOf(),w,h,true,AlphaGainPlane(bytes,w,h,stride)))
+        assertFalse(gainMapRepeatEvidence(intArrayOf(1),w,h,true))
+    }
+
+    @Test fun forcedRepeatedKernelStaysExactPastAdaptiveLookupWindow() {
+        val random=kotlin.random.Random(452818)
+        val w=257;val h=97;val gw=67;val gh=23
+        val gain=IntArray(gw*gh){random.nextInt()}
+        val source=IntArray(w*h){random.nextInt()}
+        val p=params(gamma=floatArrayOf(.73f,1.25f,.9f),ratioMin=floatArrayOf(.2f,.8f,1f))
+        for(mono in listOf(false,true)){
+            val a=FloatArray(w*h*3)
+            val b=FloatArray(a.size)
+            convertSdrBandWithGainMap(source,w,h,0,h,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,a)
+            convertSdrBandWithGainMapPlan(source,w,h,0,h,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,b,
+                repeatedColumns=GainMapColumnPlan(w,gw))
+            for(i in a.indices)assertEquals(a[i].toRawBits(),b[i].toRawBits())
+        }
+        try {
+            convertSdrBandWithGainMapPlan(source,w,h,0,h,gain,gw,gh,false,p,srgbLut,srgbToProPhoto,
+                FloatArray(w*h*3),repeatedColumns=GainMapColumnPlan(w-1,gw))
+            throw AssertionError("Different geometry accepted")
+        } catch (_:IllegalArgumentException) {}
     }
 
 }
