@@ -11,6 +11,7 @@ import com.argentroom.app.library.*
 import com.argentroom.app.look.*
 import com.argentroom.app.render.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -164,8 +165,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabel(
 private fun Share(title: String, value: Double, warns: Boolean, modifier: Modifier, align: Alignment.Horizontal) {
     Column(modifier, horizontalAlignment = align) {
         Text(title, style = SpDesign.caption, color = SpStyle.secondary)
-        Text("%.1f%%".format(value * 100), style = SpDesign.instrument,
-            color = if (warns && value >= 0.005) SpStyle.accent else SpStyle.primary)
+        BasicText("%.1f%%".format(value * 100), style = SpDesign.instrument.copy(
+            color = if (warns && value >= 0.005) SpStyle.accent else SpStyle.primary,
+            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = true),
+        ))
     }
 }
 

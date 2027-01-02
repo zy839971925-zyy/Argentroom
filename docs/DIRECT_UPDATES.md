@@ -25,6 +25,20 @@ Stable accepts only a stable, non-draft release from `zy839971925-zyy/Argentroom
 
 Connectivity is determined by the device's actual route. No VPN is required by Argentroom itself, but GitHub API/web/asset-host reachability differs by network. Fixed HTTPS mirrors are tried first. If neither provides usable release metadata, consult the official API. An explicit check also makes a short official request when mirrors report no update; an unavailable official endpoint means only “no newer release found in the available sources,” not proof that a mirror is up to date. A newer release or a conflict already identified by the mirrors is not overridden by this extra check. The official APK URL remains a download fallback. Proxy redirects are rejected. A canonical GitHub package request alone may follow one validated HTTPS redirect to release-assets.githubusercontent.com. Mirrors are not trusted to authorize an installation: same-version conflicting metadata disables direct install and package size, SHA-256, signer, package name, version and ABI remain verified. Network access varies; it is not guaranteed where every available route fails. No embedded GitHub tokens, custom TLS trust or cleartext fallback is used. The APK is streamed into a private cache and Android confirmation remains mandatory.
 
+
+**Interrupted downloads.** Within one active download, if a fixed mirror loses its
+connection after writing a valid-length prefix, the next route may request only
+the remaining APK bytes. Range responses must describe the exact remaining byte
+interval and the declared total size, with identity content encoding. A route
+that ignores Range restarts progress and sends the whole file. The prefix and
+suffix are tentative bytes until the complete APK matches the release SHA-256;
+wrong ranges or a mismatched combined digest may retry that route once without
+Range. A cancelled, failed or restarted download never resumes from an old
+partial, nor are tentative bytes installer-visible. The separate package,
+version, ARM64 and signing-certificate checks are unchanged. See [RFC 9110,
+Range Requests](https://www.rfc-editor.org/rfc/rfc9110.html#name-range-requests)
+and [Android HttpURLConnection](https://developer.android.com/reference/java/net/HttpURLConnection).
+
 Platform references: [GitHub releases REST API](https://docs.github.com/en/rest/releases/releases), [Android manifest merge priorities](https://developer.android.com/build/manage-manifests), [PackageInstaller.SessionParams](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams), [Google Play sensitive-permissions policy](https://support.google.com/googleplay/android-developer/answer/16558241).
 
 The installer callback is explicit and not exported. On operating systems that restrict background activity launches, the receiver does not start any UI: a one-shot system confirmation is delivered only to the matching install session's resumed, visible update dialog. Cancelling the system install keeps the verified package available.

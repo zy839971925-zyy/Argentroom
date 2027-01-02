@@ -263,7 +263,8 @@ internal fun BoxScope.FocusOverlay(
         delay(2600)
         dim = true
     }
-    val alpha by animateFloatAsState(if (dim && !dragging && !locked) .45f else 1f, if (reduceMotion) tween(0) else SpMotion.easeOut(200), label = "focusAlpha")
+    val targetAlpha = if (dim && !dragging && !locked) .45f else 1f
+    val alpha by animateFloatAsState(targetAlpha, if (reduceMotion) tween(0) else SpMotion.easeOut(200), label = "focusAlpha")
     val boxPx = with(density) { 56.dp.toPx() }
     // CameraX gives us physical view coordinates. Compose places the box
     // from the layout start; convert only the origin, never the AF target.
@@ -275,7 +276,8 @@ internal fun BoxScope.FocusOverlay(
         FocusReading.SEARCHING -> SpStyle.primary
         else -> SpStyle.accent
     }
-    val closure = animateFloatAsState(if (locked) 1f else 0f,
+    val targetClosure = if (locked) 1f else 0f
+    val closure = animateFloatAsState(targetClosure,
         if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(.001f), label = "focusBrackets")
     val reticleTint = animateColorAsState(tint,
         if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(125), label = "focusTint")
@@ -287,9 +289,13 @@ internal fun BoxScope.FocusOverlay(
             .graphicsLayer {
                 scaleX = if (reduceMotion) 1f else min(amplitude, pulse.value)
                 scaleY = scaleX
-                this.alpha = alpha
+                this.alpha = if (reduceMotion) targetAlpha else alpha
             }
-            .splitReticle({ reticleTint.value }, { closure.value }),
+            // Switching the preference mid-spring does not necessarily
+            // restart animate*AsState when its target stays the same.
+            // Read the real state immediately in reduced-motion mode.
+            .splitReticle({ if (reduceMotion) tint else reticleTint.value },
+                { if (reduceMotion) targetClosure else closure.value }),
     ) {
         if (!locked && frame.width >= 2f * boxPx) {
             // Use physical exposure when supported. Swing to the inside

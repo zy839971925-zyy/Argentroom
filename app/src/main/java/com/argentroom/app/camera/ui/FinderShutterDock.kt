@@ -9,6 +9,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -214,20 +216,22 @@ internal fun LatestShot(
                 )
             }
             if (waiting > 1) {
+                val inset = with(LocalDensity.current) { 3.sp.toDp().coerceIn(4.dp, 6.dp) }
                 Box(
                     modifier = Modifier.align(Alignment.TopEnd)
                         .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                         .clip(CircleShape).background(SpStyle.accent)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = inset, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    // Natural font metrics, not the surrounding Material body
+                    // line-height or a clipped nominal-height digital label.
+                    BasicText(
                         if (waiting > 99) "99+" else waiting.toString(),
                         style = SpDesign.badge.copy(
-                            lineHeight = 12.sp, lineHeightStyle = CameraCardLineStyle,
-                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                        ), color = SpStyle.ink,
-                        textAlign = TextAlign.Center, maxLines = 1,
+                            color = SpStyle.ink, textAlign = TextAlign.Center,
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = true),
+                        ), maxLines = 1,
                     )
                 }
             }
