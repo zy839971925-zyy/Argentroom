@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -201,25 +202,30 @@ private fun Modifier.focusLabel(point: Offset, frame: IntSize, rotation: Float) 
 
 /** Four separated brackets while seeking. A confirmed hold closes them.
  * The dark keyline keeps the amber readable against a bright subject. */
-private fun Modifier.splitReticle(tint: Color, locked: Boolean) = drawWithCache {
+private fun Modifier.splitReticle(tint: () -> Color, closure: () -> Float) = drawWithCache {
     val hair = 1.5.dp.toPx().coerceAtLeast(1f)
     val inset = hair
-    val leg = if (locked) size.minDimension * .5f else 12.dp.toPx()
+    val openLeg = 12.dp.toPx().coerceAtMost(size.minDimension * .5f)
+    val closedLeg = size.minDimension * .5f
     val marks = Path()
-    for (i in 0..3) {
-        val left = i == 0 || i == 3
-        val top = i < 2
-        val x = if (left) inset else size.width - inset
-        val y = if (top) inset else size.height - inset
-        marks.moveTo(if (left) leg else size.width - leg, y)
-        marks.lineTo(x, y)
-        marks.lineTo(x, if (top) leg else size.height - leg)
-    }
     val contrast = Stroke(width = hair * 2f)
     val index = Stroke(width = hair)
     onDrawBehind {
+        // Do not recompose/relayout the viewfinder for the mechanical
+        // closing brackets. Read the interruptible spring in the draw phase.
+        val leg = openLeg + (closedLeg - openLeg) * closure().coerceIn(0f, 1f)
+        marks.reset()
+        for (i in 0..3) {
+            val left = i == 0 || i == 3
+            val top = i < 2
+            val x = if (left) inset else size.width - inset
+            val y = if (top) inset else size.height - inset
+            marks.moveTo(if (left) leg else size.width - leg, y)
+            marks.lineTo(x, y)
+            marks.lineTo(x, if (top) leg else size.height - leg)
+        }
         drawPath(marks, SpStyle.ink.copy(alpha = .54f), style = contrast)
-        drawPath(marks, tint, style = index)
+        drawPath(marks, tint(), style = index)
     }
 }
 
@@ -269,6 +275,10 @@ internal fun BoxScope.FocusOverlay(
         FocusReading.SEARCHING -> SpStyle.primary
         else -> SpStyle.accent
     }
+    val closure = animateFloatAsState(if (locked) 1f else 0f,
+        if (reduceMotion) SpMotion.snap() else SpMotion.smooth028(.001f), label = "focusBrackets")
+    val reticleTint = animateColorAsState(tint,
+        if (reduceMotion) SpMotion.snap() else SpMotion.easeOut(125), label = "focusTint")
     Box(
         Modifier
             .align(Alignment.TopStart)
@@ -279,7 +289,7 @@ internal fun BoxScope.FocusOverlay(
                 scaleY = scaleX
                 this.alpha = alpha
             }
-            .splitReticle(tint, locked),
+            .splitReticle({ reticleTint.value }, { closure.value }),
     ) {
         if (!locked && frame.width >= 2f * boxPx) {
             // Use physical exposure when supported. Swing to the inside
@@ -307,22 +317,32 @@ internal fun BoxScope.FocusOverlay(
         else -> null
     }
     if (badge != null) {
+        // Localized status may be longer than one line at accessibility
+        // sizes. Budget from the actual rotated finder, not a fixed 144dp
+        // clip. During a quarter-turn transition the smaller axis is safe.
+        val radians = Math.toRadians(rotation.toDouble())
+        val axis = when {
+            abs(cos(radians)) > .98 -> frame.width
+            abs(sin(radians)) > .98 -> frame.height
+            else -> min(frame.width, frame.height)
+        }
+        val badgeWidth = with(density) { (axis.toDp() - 8.dp).coerceIn(24.dp, 200.dp) }
         Row(
             Modifier
                 // focusLabel places its child in physical image coordinates.
                 .align(if (rtl) Alignment.TopEnd else Alignment.TopStart)
                 .focusLabel(p, frame, rotation)
-                .widthIn(max = 144.dp)
+                .widthIn(max = badgeWidth)
                 .semantics { liveRegion = LiveRegionMode.Polite }
                 .rotate(rotation)
-                .clip(CircleShape)
-                .background(SpStyle.ink.copy(alpha = 0.6f))
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .clip(RoundedCornerShape(9.dp))
+                .background(SpStyle.ink.copy(alpha = 0.75f))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (locked) SpCamGlyphIcon(SpCamGlyph.METERING, SpStyle.accent, Modifier.size(10.dp).padding(end = 1.dp))
             Text(
-                badge, style = SpDesign.badge, color = tint, maxLines = 1,
+                badge, style = SpDesign.badge, color = tint, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(start = if (locked) 3.dp else 0.dp),
             )
         }

@@ -45,4 +45,5 @@
     <string name="camera_latest_edit_original">Dieses Original bearbeiten</string>
     <string name="camera_latest_edit_waiting">Warten, bis dieses Original sicher archiviert ist…</string>
     <string name="camera_latest_edit_cancel">Öffnen abbrechen</string>
+    <string name="camera_shutter_busy">Kamera beschäftigt</string>
 </resources>

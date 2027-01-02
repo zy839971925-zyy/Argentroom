@@ -45,4 +45,5 @@
     <string name="camera_latest_edit_original">이 원본 편집</string>
     <string name="camera_latest_edit_waiting">이 원본이 저장된 후 편집기를 엽니다…</string>
     <string name="camera_latest_edit_cancel">편집기 열기 취소</string>
+    <string name="camera_shutter_busy">카메라 처리 중</string>
 </resources>

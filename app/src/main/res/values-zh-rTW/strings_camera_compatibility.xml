@@ -48,4 +48,5 @@
     <string name="camera_optic_active">系統回報：%1$s</string>
     <string name="camera_optic_ticket">本次快門診斷碼</string>
     <string name="camera_inspect_higher_readout">裁切後約 %1$s · 查看高畫素 RAW</string>
+    <string name="camera_shutter_busy">相機處理中</string>
 </resources>

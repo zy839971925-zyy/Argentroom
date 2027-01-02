@@ -45,4 +45,5 @@
     <string name="camera_latest_edit_original">この原画を編集</string>
     <string name="camera_latest_edit_waiting">原画の保存完了を待って編集画面を開きます…</string>
     <string name="camera_latest_edit_cancel">編集画面を開くのを取消</string>
+    <string name="camera_shutter_busy">カメラ処理中</string>
 </resources>

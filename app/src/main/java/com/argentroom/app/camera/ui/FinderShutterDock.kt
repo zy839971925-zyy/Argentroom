@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +59,7 @@ internal fun Shutter(
 ) {
     val title = if (countdown > 0) stringResource(R.string.camera_drive_timer_cancel, countdown)
         else stringResource(R.string.spcam_shutter)
+    val busyStatus = if (busy && countdown == 0) stringResource(R.string.camera_shutter_busy) else null
     val input = remember { MutableInteractionSource() }
     val down by input.collectIsPressedAsState()
     // The same clickable owns the event. No interceptor, pointer delay
@@ -80,7 +82,10 @@ internal fun Shutter(
             .padding(horizontal = 12.dp)
             .size(84.dp)
             .clickable(interactionSource = input, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = title }
+            .semantics {
+                contentDescription = title
+                if (busyStatus != null) stateDescription = busyStatus
+            }
             .graphicsLayer { alpha = if (enabled || busy) 1f else 0.45f }
             .shutterBezel(busy || countdown > 0 || (reduceMotion && down)),
         contentAlignment = Alignment.Center,
@@ -106,7 +111,8 @@ internal fun Shutter(
                 .clip(if (countdown > 0) RoundedCornerShape(6.dp) else CircleShape)
                 .shutterFace(busy || countdown > 0),
         )
-        if (busy && !reduceMotion) {
+        if (busy && countdown == 0) {
+            // Reduced motion keeps the state cue, only removes the spin.
             ApertureIndex(Modifier.size(26.dp), SpStyle.ink, reduceMotion)
         }
     }
@@ -127,7 +133,7 @@ internal fun LatestShot(
 ) {
     val title = stringResource(R.string.spcam_latest)
     val archive = shot == null && hasPrevious
-    val status = when {
+    val reviewStatus = when {
         awaitingEditor->stringResource(R.string.camera_latest_edit_waiting)
         archive -> if (onInspect != null) {
             stringResource(R.string.camera_gallery_archive) + " · " + stringResource(R.string.camera_drive_inspect_hint)
@@ -135,6 +141,8 @@ internal fun LatestShot(
         shot != null -> stringResource(shot.reviewStatus())
         else -> null
     }
+    val queueStatus = if (waiting > 0) stringResource(R.string.camera_drive_queue_count, waiting) else null
+    val status = listOfNotNull(reviewStatus, queueStatus).joinToString(" · ")
     val inspectLabel = if (onInspect != null) stringResource(R.string.camera_drive_inspect) else null
     val tapLabel = when{
         awaitingEditor->stringResource(R.string.camera_latest_edit_cancel)
@@ -152,7 +160,7 @@ internal fun LatestShot(
             )
             .semantics {
                 contentDescription = title
-                if (status != null) stateDescription = status
+                if (status.isNotEmpty()) stateDescription = status
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -205,18 +213,19 @@ internal fun LatestShot(
                 )
             }
             if (waiting > 1) {
-                Text(
-                    waiting.toString(),
-                    style = SpDesign.badge,
-                    color = SpStyle.ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(SpStyle.accent)
-                        .padding(top = 2.dp),
-                )
+                Box(
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                        .clip(CircleShape).background(SpStyle.accent)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (waiting > 99) "99+" else waiting.toString(),
+                        style = SpDesign.badge, color = SpStyle.ink,
+                        textAlign = TextAlign.Center, maxLines = 1,
+                    )
+                }
             }
         } else if (shot?.failed == true) {
             Box(
