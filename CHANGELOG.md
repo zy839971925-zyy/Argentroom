@@ -1,5 +1,11 @@
 # Changelog
 
+## Argentroom v2.0.7 (versionCode 56)
+
+- Ordinary telephoto RAW no longer fails solely on a contradictory binning flag when the same physical sensor and full Bayer buffer agree. Zoomed CameraX shots can obtain a durable original receipt without weakening the crop proof.
+- Matrix/point film metering can wait, cancel or retry against the correct source. An optional shutter setting records the actual development reading; direct updates and GPU diagnostics are easier to find.
+- [中文与 English release notes](docs/releases/v2.0.7.md).
+
 ## Argentroom v2.0.6 (versionCode 55)
 
 - Preserve partially discoverable optics, accurate readout, active finder ownership and explicit shutter recovery.
