@@ -49,6 +49,7 @@ class GallerySelectionContinuityUiTest {
     private val picked=mutableStateOf(emptySet<String>())
     private val reduced=mutableStateOf(false)
     private val opened=mutableListOf<String>()
+    private val rangeTargets=mutableListOf<String>()
     private lateinit var scroll:LazyListState
     private fun mount(reduce:Boolean=false) {
         SpText.bind(RuntimeEnvironment.getApplication().resources)
@@ -65,7 +66,7 @@ class GallerySelectionContinuityUiTest {
                         onToggleSelected={uri->
                             picked.value=if(uri in picked.value)picked.value-uri else picked.value+uri
                         },
-                        onSelectRange={anchor,to,base->picked.value=selectionRange(rows,anchor,to,base)},
+                        onSelectRange={anchor,to,base->rangeTargets+=to;picked.value=selectionRange(rows,anchor,to,base)},
                         viewport=viewport)
                 }
             }
@@ -91,24 +92,42 @@ class GallerySelectionContinuityUiTest {
             val full=frameWidth()
             val hit=first().fetchSemanticsNode().touchBoundsInRoot
             first().performSemanticsAction(SemanticsActions.OnLongClick)
-            compose.mainClock.advanceTimeBy(64)
-            val opening=frameWidth()
-            assertTrue("first selection must be between rest and full inset: $full $opening",
-                opening<full&&opening>full-20f)
+            compose.runOnIdle { assertTrue(rows[0].documentUri in picked.value) }
+            // Sample each applied frame, not an arbitrary absolute 64ms:
+            // the control clock can deliver recomposition before its animation
+            // coroutine's first frame on Robolectric. A snap still fails because
+            // it can never produce a true intermediate width.
+            val opening=mutableListOf<Float>()
+            repeat(12) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                opening += frameWidth()
+                if(opening.last()<full-.5f && opening.last()>full-19.5f &&
+                    opening.count{it<full-.5f&&it>full-19.5f}==1) proof("first-selection-moving")
+            }
+            assertTrue("first selection must traverse intermediate geometry: $full $opening",
+                opening.any{it<full-.5f&&it>full-19.5f})
             assertEquals(hit,first().fetchSemanticsNode().touchBoundsInRoot)
-            proof("first-selection-moving")
             compose.mainClock.advanceTimeBy(450)
+            compose.waitForIdle()
             val settled=frameWidth()
             assertEquals(full-20f,settled,1.2f)
             proof("selected")
             first().performClick()
-            compose.mainClock.advanceTimeBy(64)
-            val returning=frameWidth()
-            assertTrue("last deselection returns gradually: $settled $returning $full",
-                returning>settled&&returning<full)
+            compose.runOnIdle { assertTrue(picked.value.isEmpty()) }
+            val returning=mutableListOf<Float>()
+            repeat(12) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                returning+=frameWidth()
+                if(returning.last()>settled+.5f&&returning.last()<full-.5f &&
+                    returning.count{it>settled+.5f&&it<full-.5f}==1) proof("last-deselection-returning")
+            }
+            assertTrue("last deselection returns through intermediate geometry: $settled $returning $full",
+                returning.any{it>settled+.5f&&it<full-.5f})
             assertEquals(hit,first().fetchSemanticsNode().touchBoundsInRoot)
-            proof("last-deselection-returning")
             compose.mainClock.advanceTimeBy(450)
+            compose.waitForIdle()
             assertEquals(full,frameWidth(),.5f)
             compose.runOnIdle { assertTrue(picked.value.isEmpty());assertTrue(opened.isEmpty()) }
         } finally { compose.mainClock.autoAdvance=true }
@@ -126,10 +145,23 @@ class GallerySelectionContinuityUiTest {
             compose.mainClock.advanceTimeBy(750)
             compose.runOnIdle { assertTrue(rows[0].documentUri in picked.value) }
             assertEquals(full-20f,frameWidth(),1.2f)
-            grid.performTouchInput { moveTo(Offset(origin.x,gp.height-5f)) }
-            compose.mainClock.advanceTimeBy(320)
+            // Pointer event time is separate from the frame clock. Supply a
+            // stationary sample after the hold, then several actual drag
+            // samples over another visible frame and down to the edge.
+            grid.performTouchInput { advanceEventTime(750);moveTo(origin) }
+            compose.mainClock.advanceTimeByFrame()
+            val second=compose.onNodeWithContentDescription(rows[2].name)
+                .fetchSemanticsNode().boundsInRoot.center-gp.topLeft
+            grid.performTouchInput { moveTo(origin+Offset(0f,30f));moveTo(second) }
+            compose.mainClock.advanceTimeBy(64)
+            compose.runOnIdle {
+                assertTrue("the real range gesture must dispatch before edge work: $rangeTargets",rangeTargets.isNotEmpty())
+                assertTrue(scroll.canScrollForward)
+            }
+            grid.performTouchInput { moveTo(Offset(origin.x,gp.height*.8f));moveTo(Offset(origin.x,gp.height-5f)) }
+            repeat(8){compose.mainClock.advanceTimeBy(48);compose.waitForIdle()}
             val after=compose.runOnIdle { scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset }
-            assertTrue("real LazyColumn scrolled: $after",after.first>0||after.second>0)
+            assertTrue("real LazyColumn scrolled: $after range=$rangeTargets",after.first>0||after.second>0)
             compose.runOnIdle { assertTrue(picked.value.size>1); assertTrue(opened.isEmpty()) }
             grid.performTouchInput { moveTo(Offset(origin.x,gp.height*.5f)) }
             compose.mainClock.advanceTimeBy(64)
