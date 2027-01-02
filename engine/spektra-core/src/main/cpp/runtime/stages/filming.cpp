@@ -1867,6 +1867,12 @@ void develop(const float* log_raw, int width, int height, const Profile& film,
                                        film.is_positive(), density_max_layers,
                                        params.pixel_size_um, grain, density_cmy_out);
                 note_fast_film_stage(&FilmRouteCounts::fast_grain);
+            } else if (!params.allow_gpu_filming && !grain.allow_gpu_sampler &&
+                       apply_grain_from_density_curves(density_cmy_out, width, height,
+                           ndc.data(), film.density_curves_layers.data(), n,
+                           film.is_positive(), density_max_layers, params.pixel_size_um,
+                           grain, density_cmy_out)) {
+                // Exact CPU-only route: no full nine-channel layer allocation.
             } else {
             // r5 band window (GrainParams::need_row_*): the layers are only
             // the sampler's input, so outside the rows it draws they are zero.

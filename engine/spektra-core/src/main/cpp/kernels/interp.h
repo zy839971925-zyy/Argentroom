@@ -27,6 +27,12 @@ namespace spk {
 // `xp` must be sorted ascending and have `n` entries; `fp` has `n` entries.
 float interp1d_scalar(float x, const float* xp, const float* fp, int n);
 
+// Three response curves on one density axis. fp is three contiguous n-point
+// tables. The shared bracket/fraction uses the same float arithmetic and
+// right-biased endpoint rule as interp1d_scalar.
+void interp1d_scalar_triplet(float x, const float* xp, const float* fp, int n,
+                             float out[3]);
+
 // Vectorised form: interpolate `count` query values from `x` into `out`,
 // sharing one (xp, fp) table. This is the "clamped" variant — values outside
 // [xp[0], xp[n-1]] clamp to the endpoint fp values, exactly like fast_interp.

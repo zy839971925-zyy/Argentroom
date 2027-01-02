@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "kernels/gaussian.h"
+#include "kernels/interp.h"
 #include "kernels/parallel.h"
 #include "kernels/stats.h"
 #include "runtime/stage_timer.h"
@@ -476,7 +477,77 @@ bool grain_layers_sample_window(const double* density_max_layers, int width, int
     return true;
 }
 
-// Both entry points share cell derivation, RNG selection and the full tail.
+// The CPU producer owns only one channel's three contiguous layer planes.
+// The same query and bracket serve all three response curves. Each sampled
+// plane can overwrite its own shifted values, with the original model order
+// and RNG streams unchanged.
+struct CpuGrainCurveSource {
+    const float* density;
+    const float* curves;
+    const float* layers;
+    int points;
+    bool positive;
+};
+
+static void accumulate_cpu_curve_layers(const CpuGrainCurveSource& source,
+        int npix, int width, int height, const double dmin[3][3],
+        const double dmax[3][3], const double n_ppp[3][3], const GrainParams& grain,
+        StatsRng::Generator generator, int64_t win_begin, int64_t win_end,
+        float* out) {
+    const int n = source.points;
+    std::vector<float> axis(n), fp(static_cast<size_t>(n) * 3);
+    std::unique_ptr<float[]> storage(new float[static_cast<size_t>(npix) * 3]);
+    float* plane[3] = {storage.get(), storage.get() + npix,
+                      storage.get() + static_cast<size_t>(npix) * 2};
+    for (int c = 0; c < 3; ++c) {
+        {
+            ScopedGrainPhase _p(GrainPhase::Layers);
+            for (int k = 0; k < n; ++k) {
+                const float a = source.curves[static_cast<size_t>(k) * 3 + c];
+                axis[k] = source.positive ? -a : a;
+                for (int sl = 0; sl < 3; ++sl)
+                    fp[static_cast<size_t>(sl) * n + k] =
+                        source.layers[static_cast<size_t>(k) * 9 + sl * 3 + c];
+            }
+            // Staged banded interpolation zeroed cells outside the sampling
+            // window BEFORE adding density_min. Keep that detail even when
+            // an independently seeded particle block straddles the window.
+            spk::parallel_for(0, npix, [&](int i0, int i1) {
+                for (int i = i0; i < i1; ++i) {
+                    float v[3] = {0.0f, 0.0f, 0.0f};
+                    if (win_end < 0 || (i >= win_begin && i < win_end)) {
+                        float x = source.density[static_cast<size_t>(i) * 3 + c];
+                        if (source.positive) x = -x;
+                        interp1d_scalar_triplet(x, axis.data(), fp.data(), n, v);
+                    }
+                    for (int sl = 0; sl < 3; ++sl)
+                        plane[sl][i] = static_cast<float>(
+                            static_cast<double>(v[sl]) + dmin[sl][c]);
+                }
+            });
+        }
+        for (int sl = 0; sl < 3; ++sl) {
+            const uint64_t seed = static_cast<uint64_t>(
+                grain.seed_base[c] + sl * 10 + grain.seed_offset);
+            layer_particle_model(plane[sl], npix, width, height,
+                dmax[sl][c], n_ppp[sl][c], grain.uniformity[c], seed,
+                grain.blur_dye_clouds_um, plane[sl], generator, win_begin, win_end);
+        }
+        {
+            ScopedGrainPhase _p(GrainPhase::Final);
+            spk::parallel_for(0, npix, [&](int i0, int i1) {
+                for (int i = i0; i < i1; ++i) {
+                    double sum = 0.0 + static_cast<double>(plane[0][i]);
+                    sum += static_cast<double>(plane[1][i]);
+                    sum += static_cast<double>(plane[2][i]);
+                    out[static_cast<size_t>(i) * 3 + c] = static_cast<float>(sum);
+                }
+            });
+        }
+    }
+}
+
+// All entry points share cell derivation, RNG selection and the full tail.
 // With a device-local producer, sampling is transactional: do not touch the
 // original three-channel plane until every band has succeeded.
 static bool apply_grain_layers_impl(const float* density_cmy_layers, int npix,
@@ -484,7 +555,8 @@ static bool apply_grain_layers_impl(const float* density_cmy_layers, int npix,
                                     const double* density_max_layers,
                                     double pixel_size_um, const GrainParams& grain,
                                     float* out, std::unique_ptr<float[]>* release_layers,
-                                    const gpu::GrainLayerSource* source, float* accumulated) {
+                                    const gpu::GrainLayerSource* source, float* accumulated,
+                                    const CpuGrainCurveSource* cpu_curves = nullptr) {
     int win_row0 = 0, win_row1 = height;
     const bool windowed = grain_layers_sample_window(density_max_layers, width, height,
                                                      pixel_size_um, grain, &win_row0,
@@ -521,7 +593,7 @@ static bool apply_grain_layers_impl(const float* density_cmy_layers, int npix,
     }
 
     // Try the GPU sampler BEFORE allocating any CPU scratch.
-    const bool gpu_done = gpu_grain_accumulate(density_cmy_layers, npix, width,
+    const bool gpu_done = !cpu_curves && gpu_grain_accumulate(density_cmy_layers, npix, width,
                                                height, dmin_layers, dmax_lay,
                                                n_ppp, pixel_size_um, grain, accumulated,
                                                source);
@@ -532,7 +604,11 @@ static bool apply_grain_layers_impl(const float* density_cmy_layers, int npix,
     // never reuses it. The first/last reductions fold in zero and narrow in
     // the same order as the original three additions, but remove the extra
     // zero-fill and final accumulator write/read passes.
-    if (!gpu_done) {
+    if (cpu_curves) {
+        accumulate_cpu_curve_layers(*cpu_curves, npix, width, height, dmin_layers,
+                                    dmax_lay, n_ppp, grain, generator,
+                                    win_begin, win_end, out);
+    } else if (!gpu_done) {
         std::unique_ptr<double[]> acc(new double[static_cast<size_t>(npix)]);
         std::unique_ptr<float[]> shifted(new float[static_cast<size_t>(npix)]);
         for (int c = 0; c < 3; ++c) {
@@ -631,6 +707,28 @@ void apply_grain_to_density_layers(const float* density_cmy_layers, int npix,
                                    float* out, std::unique_ptr<float[]>* release_layers) {
     apply_grain_layers_impl(density_cmy_layers, npix, width, height, density_max_layers,
                             pixel_size_um, grain, out, release_layers, nullptr, out);
+}
+
+bool apply_grain_from_density_curves(const float* density, int width, int height,
+                                    const float* normalized_curves,
+                                    const float* raw_layers, int points,
+                                    bool positive, const double* density_max_layers,
+                                    double pixel_size_um, const GrainParams& grain,
+                                    float* out) {
+    if (grain.allow_gpu_sampler || !density || !out || !normalized_curves ||
+        !raw_layers || !density_max_layers || points < 1 ||
+        width <= 0 || height <= 0 ||
+        static_cast<int64_t>(width) * height > INT32_MAX / 3) return false;
+    // Only exact alias or disjoint input/output may stream across channels.
+    const uint64_t bytes = static_cast<uint64_t>(width) * height * 3 * sizeof(float);
+    const auto x = reinterpret_cast<std::uintptr_t>(density);
+    const auto y = reinterpret_cast<std::uintptr_t>(out);
+    if (density != out && (x < y ? y - x : x - y) < bytes) return false;
+    const CpuGrainCurveSource source{density, normalized_curves, raw_layers,
+                                     points, positive};
+    return apply_grain_layers_impl(nullptr, width * height, width, height,
+        density_max_layers, pixel_size_um, grain, out, nullptr, nullptr, out,
+        &source);
 }
 
 bool try_gpu_grain_layers(const float* density, int width, int height,

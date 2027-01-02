@@ -67,6 +67,28 @@ float interp1d_scalar(float x, const float* xp, const float* fp, int n) {
     return interp_core(x, xp, fp, n);
 }
 
+void interp1d_scalar_triplet(float x, const float* xp, const float* fp, int n,
+                             float out[3]) {
+    if (n <= 0) { out[0] = out[1] = out[2] = 0.0f; return; }
+    if (n == 1 || x <= xp[0]) {
+        for (int l = 0; l < 3; ++l) out[l] = fp[l * n];
+        return;
+    }
+    if (x >= xp[n - 1]) {
+        for (int l = 0; l < 3; ++l) out[l] = fp[(l + 1) * n - 1];
+        return;
+    }
+    int low = searchsorted_right(xp, n, x) - 1;
+    if (low < 0) low = 0;
+    if (low > n - 2) low = n - 2;
+    const float dx = xp[low + 1] - xp[low];
+    const float t = dx != 0.0f ? (x - xp[low]) / dx : 0.0f;
+    for (int l = 0; l < 3; ++l) {
+        const float* y = fp + l * n;
+        out[l] = y[low] + t * (y[low + 1] - y[low]);
+    }
+}
+
 void interp1d(const float* x, int count,
               const float* xp, const float* fp, int n,
               float* out) {
