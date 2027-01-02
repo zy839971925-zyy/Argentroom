@@ -712,6 +712,25 @@ class SpektraEngine private constructor(
         }
     }
 
+    /** The renderer's actual native scene-placement model sampled on the
+     * supplied decoded source proxy at its metered EV, not a rendered photo. */
+    data class SceneLatitudeObservation(val bins: DoubleArray, val samples: Int, val placed: Boolean)
+
+    fun sceneLatitudeObservation(image: LinearImage, params: SpektraParams, meterEv: Double,
+                                 cancellation: RenderCancellation? = null): SceneLatitudeObservation =
+        withEngineLease("sceneLatitudeObservation") { leasedHandle ->
+            image.acquireDataLease().use { lease ->
+                val values = nativeSceneLatitudeObservation(leasedHandle, lease.data,
+                    image.width, image.height, image.colorSpace, params.withDevelopmentAssets(),
+                    meterEv, cancellation) ?: error("spektra: no scene observation")
+                check(values.size == 130 && values[128] in 0.0..65536.0 &&
+                    (values[129] == 0.0 || values[129] == 1.0))
+                val bins = values.copyOfRange(0, 128)
+                check(bins.all { it in 0.0..1.0 })
+                SceneLatitudeObservation(bins, values[128].toInt(), values[129] == 1.0)
+            }
+        }
+
     /** Linear exposure gain (`2^ev`) for [image] under [params]. See [meterExposureEv]. */
     fun exposureGain(
         image: LinearImage,
@@ -742,6 +761,10 @@ class SpektraEngine private constructor(
         params: SpektraParams, preview: Boolean, renderKind: Int,
         cancellation: RenderCancellation?,
     ): SimResult?
+    private external fun nativeSceneLatitudeObservation(
+        handle: Long, inBuf: ByteBuffer, w: Int, h: Int, inCs: String,
+        params: SpektraParams, meterEv: Double, cancellation: RenderCancellation?,
+    ): DoubleArray?
     private external fun nativeMeterExposureEv(
         handle: Long, inBuf: ByteBuffer, w: Int, h: Int, inCs: String,
         params: SpektraParams, cancellation: RenderCancellation?,

@@ -6100,7 +6100,7 @@ spk_status spk_meter_exposure_ev_cancellable(spk_engine* eng,
                                              const spk_params* p,
                                              double* out_ev,
                                              spk_cancel_check cancel,
-                                             void* cancel_user_data) {
+                                             void* cancel_user_data) try {
     clear_last_error_message();
     if (!eng || !p || !out_ev || !valid_rgb_shape(in) || !valid_auto_meter_lock(p)) return SPK_ERR_BAD_ARGS;
     if (!supported_input_color_space(p->input_color_space)) return SPK_ERR_BAD_ARGS;
@@ -6114,6 +6114,10 @@ spk_status spk_meter_exposure_ev_cancellable(spk_engine* eng,
         return SPK_OK;
     }
 
+    // Direct editor/camera metering also owns a cancellation scope. Row
+    // workers never call JNI; the owner polls and joins at the bounded
+    // native dispatch boundary exactly as the render path does.
+    spk::ParallelCancellationScope cancellation_scope(cancel, cancel_user_data);
     const int w = in->width, h = in->height;
 
     // Method resolution is character-for-character the same as preprocess_geometry's
@@ -6131,11 +6135,52 @@ spk_status spk_meter_exposure_ev_cancellable(spk_engine* eng,
     // scratch this entry point used to allocate (~288 MB at 12 MP,
     // EXPORT_FASTPATH item 4). Still the same metering code the render path
     // runs, so the value cannot drift from what the render actually uses.
-    *out_ev = spk::measure_auto_exposure_ev_f32(
+    const double ev = spk::measure_auto_exposure_ev_f32(
         in->data, w, h, spk::AeColorSpace::kProPhotoRGB,
         /*apply_cctf_decoding=*/p->input_cctf_decoding != 0, method, known);
     if (cancellation_requested(cancel, cancel_user_data)) return SPK_ERR_CANCELLED;
+    *out_ev = ev;
     return SPK_OK;
+} catch (const spk::ParallelCancelled&) {
+    return SPK_ERR_CANCELLED;
+} catch (const std::bad_alloc&) {
+    return SPK_ERR_OOM;
+} catch (...) {
+    return SPK_ERR_INTERNAL;
+}
+
+spk_status spk_scene_latitude_observation(spk_engine* eng, const spk_image* in,
+                                         const spk_params* p, double meter_ev, double* out_values,
+                                         spk_cancel_check cancel, void* context) try {
+    clear_last_error_message();
+    if (!eng || !p || !out_values || !valid_rgb_shape(in) ||
+        in->color_space != SPK_CS_PROPHOTO || !supported_input_color_space(p->input_color_space) || !std::isfinite(meter_ev))
+        return SPK_ERR_BAD_ARGS;
+    if (cancellation_requested(cancel, context)) return SPK_ERR_CANCELLED;
+    const double gain = std::pow(2.0, meter_ev);
+    if (!std::isfinite(gain) || !(gain > 0.0)) return SPK_ERR_BAD_ARGS;
+    // Match the actual route, including DI bypass only where the negative's
+    // process makes it applicable. No duplicated Kotlin policy.
+    spk_params route;
+    p = route_digital_intermediate(eng, p, &route);
+    spk::SceneLatitudeParams sl;
+    apply_user_scene_latitude(sl, p);
+    spk::SceneLatitudeObservation summary;
+    if (!spk::observe_scene_latitude(in->data, std::size_t(in->width) * in->height,
+                                    gain, sl, &summary, cancel, context))
+        return SPK_ERR_CANCELLED;
+    static_assert(spk::kSceneLatitudeBins + 2 == SPK_SCENE_LATITUDE_OBSERVATION_VALUES);
+    std::copy(summary.fractions.begin(), summary.fractions.end(), out_values);
+    out_values[spk::kSceneLatitudeBins] = double(summary.samples);
+    out_values[spk::kSceneLatitudeBins + 1] = summary.placed ? 1.0 : 0.0;
+    return SPK_OK;
+} catch (const std::bad_alloc&) {
+    return SPK_ERR_OOM;
+} catch (const std::exception& e) {
+    set_last_error_message(e.what());
+    return SPK_ERR_INTERNAL;
+} catch (...) {
+    return SPK_ERR_INTERNAL;
 }
 
 // sRGB EOTF: shaped lattice coordinate -> the linear value that coordinate stands for.

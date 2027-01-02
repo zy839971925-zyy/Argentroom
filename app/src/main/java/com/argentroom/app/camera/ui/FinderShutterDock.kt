@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.argentroom.app.R
 import com.argentroom.app.silverphase.SpDesign
 import com.argentroom.app.silverphase.SpGlyph
@@ -222,7 +223,10 @@ internal fun LatestShot(
                 ) {
                     Text(
                         if (waiting > 99) "99+" else waiting.toString(),
-                        style = SpDesign.badge, color = SpStyle.ink,
+                        style = SpDesign.badge.copy(
+                            lineHeight = 12.sp, lineHeightStyle = CameraCardLineStyle,
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        ), color = SpStyle.ink,
                         textAlign = TextAlign.Center, maxLines = 1,
                     )
                 }

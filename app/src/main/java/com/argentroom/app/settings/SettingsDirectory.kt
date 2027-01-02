@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +23,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
@@ -34,11 +37,36 @@ import com.argentroom.app.silverphase.SpMotion
 import com.argentroom.app.silverphase.spControlId
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import java.text.Normalizer
+import java.util.Locale
 
 /** Local to this mounted Settings screen; never store a preference or index hidden controls. */
 internal class DirectoryTarget(val id: Long, val group: String, val label: String, val terms: List<String>) {
     var layout: LayoutCoordinates? = null
+    private val searchLabel = normalizeSettingsQuery(label)
+    private val searchGroup = normalizeSettingsQuery(group)
+    private val searchTerms = terms.map(::normalizeSettingsQuery)
+
+    /** Rank an actionable visible title ahead of an alias or a contained
+     * section. Each term can match a different field (e.g. "GPU device"). */
+    fun relevance(query: String, words: List<String>): Int? {
+        if (query.isEmpty()) return if (group == label) 0 else null
+        if (!words.all { word -> searchLabel.contains(word) ||
+                searchTerms.any { it.contains(word) } || searchGroup.contains(word) }) return null
+        return when {
+            searchLabel == query -> 0
+            searchLabel.startsWith(query) -> 1
+            words.all { searchLabel.contains(it) } -> 2
+            words.all { searchLabel.contains(it) || searchTerms.any { term -> term.contains(it) } } -> 3
+            else -> 4
+        }
+    }
 }
+
+private val SETTINGS_QUERY_WHITESPACE = Regex("\\s+")
+internal fun normalizeSettingsQuery(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
+        .split(SETTINGS_QUERY_WHITESPACE).joinToString(" ")
 internal class SettingsDirectory {
     val targets = mutableStateListOf<DirectoryTarget>()
     private var nextId = 0L
@@ -71,6 +99,9 @@ internal class SettingsDirectory {
 }
 
 internal val LocalSettingsDirectory = staticCompositionLocalOf<SettingsDirectory?> { null }
+/** The containing Settings destination owns the toolbar search control.
+ * Standalone screens/previews retain their inline entry. One dialog per page. */
+internal val LocalSettingsDirectoryOpen = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 internal val LocalSettingsGroup = staticCompositionLocalOf { "" }
 
 @Composable
@@ -85,6 +116,10 @@ internal fun Modifier.settingsTarget(label: String, group: String = LocalSetting
     return onGloballyPositioned { target.layout = it }.drawWithContent {
         drawContent()
         if (index.highlighted === target) {
+            // A subtle stock-index-like flash around the whole result is
+            // visible even in wide windows; the 2dp edge is still distinct.
+            drawRoundRect(accent.copy(alpha = .07f * index.focusInk.value),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(9.dp.toPx()))
             val w = 2.dp.toPx()
             drawRect(accent, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, size.height * .16f),
                 Size(w, size.height * .68f), alpha = index.focusInk.value)
@@ -96,9 +131,15 @@ internal fun Modifier.settingsTarget(label: String, group: String = LocalSetting
 internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> Unit, onChoose: (DirectoryTarget) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val field = remember { FocusRequester() }
-    val rows = index.targets.filter {
-        if (query.isBlank()) it.group == it.label else it.label.contains(query.trim(), ignoreCase = true) || it.terms.any { term -> term.contains(query.trim(), ignoreCase = true) }
-    }.sortedBy { it.layout?.takeIf { l -> l.isAttached }?.positionInRoot()?.y ?: Float.MAX_VALUE }
+    val normalized = remember(query) { normalizeSettingsQuery(query) }
+    val words = remember(normalized) { normalized.split(' ').filter(String::isNotBlank) }
+    // Only the currently registered, available rows are eligible: never index
+    // hidden or unsupported controls as if they had a usable location.
+    val rows = index.targets.mapNotNull { target ->
+        target.relevance(normalized, words)?.let { target to it }
+    }.sortedWith(compareBy<Pair<DirectoryTarget, Int>> { it.second }.thenBy {
+        it.first.layout?.takeIf { l -> l.isAttached }?.positionInRoot()?.y ?: Float.MAX_VALUE
+    }.thenBy { it.first.id }).map { it.first }
     val reduceMotion = LocalSpReduceMotion.current
     val title = stringResource(R.string.settings_directory)
     val search = stringResource(R.string.settings_directory_query)
@@ -111,6 +152,10 @@ internal fun SettingsDirectoryDialog(index: SettingsDirectory, onDismiss: () -> 
             Column(Modifier.padding(16.dp)) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it.take(80) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (normalized.isNotEmpty()) rows.firstOrNull()?.let(onChoose)
+                    }),
                     modifier = Modifier.fillMaxWidth().focusRequester(field).spControlId("ar_settings_directory_query")
                         .semantics { contentDescription = search },
                     placeholder = { Text(search) },

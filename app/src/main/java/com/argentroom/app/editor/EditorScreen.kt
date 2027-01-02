@@ -1406,8 +1406,8 @@ internal fun EditorScreen(
     val deskTouch = com.argentroom.app.silverphase.rememberSpHaptics()
     val spCameraOpen = !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
     val spLatitudeUi by rememberEditorLatitudeMeasurement(
-        engine, sourceUri, spCameraOpen, spLatitudeRetry, session.params, interacting,
-        dispatchers.default, ::loadSourceCachedForPreview,
+        engine, sourceUri, sourceKind.name, previewRevision, spCameraOpen, spLatitudeRetry,
+        session.params, interacting, dispatchers.default, screen,
     )
     val profileAction by rememberUpdatedState<(Boolean) -> Unit> { paper ->
         val curve = session.params.profileInspection(ctx, paper)
@@ -1421,7 +1421,16 @@ internal fun EditorScreen(
     ) {
         override val latitude: com.argentroom.app.silverphase.SpLatitudeUi get() = spLatitudeUi
         override val showProfile: (Boolean) -> Unit get() = profileAction
-        override fun retryLatitude() { spLatitudeRetry++ }
+        override fun retryLatitude() {
+            // Retry the ordinary preview when its read-only source proof is
+            // gone, instead of granting the analysis a competing decode ticket.
+            if (screen.beforePreviewState.value?.graySamplingAnchor(
+                    sourceUriState.value?.toString(), sourceKindState.value.name, currentMeterRevision.value) == null) {
+                screen.renderErrState.value = null
+                screen.previewTickState.intValue++
+            }
+            spLatitudeRetry++
+        }
         override val isRaw: Boolean get() = sourceKind == SourceKind.RAW
         override val jpegHdrEvidence:com.argentroom.app.render.JpegHdrInputEvidence get()=liveJpegHdrEvidence
         override val imageAspect: Float get() = preview?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1.5f

@@ -226,8 +226,10 @@
     <string name="sp_latitude_within">Within</string>
     <string name="sp_latitude_above">Above</string>
     <string name="sp_latitude_held">%1$.2f stops held · %2$+.2f → %3$+.2f EV</string>
-    <string name="sp_latitude_whole_scene">Measures the whole input scene; cropping does not change the metering.</string>
+    <string name="sp_latitude_whole_scene">Sampled from the whole input preview, not the finished print.</string>
     <string name="sp_latitude_measuring">Measuring the scene and the film/paper latitude…</string>
     <string name="sp_latitude_failed">Latitude could not be measured: %1$s</string>
     <string name="sp_latitude_retry">Try again</string>
+    <string name="sp_latitude_paused">Updates after the gesture ends</string>
+    <string name="sp_latitude_refreshing">Updating scene measurement…</string>
 </resources>

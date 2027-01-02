@@ -1845,6 +1845,48 @@ JNI(jdouble, nativeMeterExposureEv)(JNIEnv* env, jobject /*thiz*/, jlong handle,
     return 0.0;
 }
 
+JNI(jdoubleArray, nativeSceneLatitudeObservation)(JNIEnv* env, jobject, jlong handle,
+                                                  jobject inBuf, jint w, jint h, jstring inCs,
+                                                  jobject paramsObj, jdouble ev, jobject cancellation) try {
+    spk_engine* eng = reinterpret_cast<spk_engine*>(handle);
+    if (!eng || !inBuf || w <= 0 || h <= 0) {
+        throw_runtime(env, "spektra: invalid scene observation input");
+        return nullptr;
+    }
+    const std::string in_cs = jstr(env, inCs);
+    if (!in_cs.empty() && in_cs != "ProPhoto RGB") {
+        throw_runtime(env, "spektra: scene observation requires linear ProPhoto RGB");
+        return nullptr;
+    }
+    float* data = nullptr;
+    if (!direct_float_input(env, inBuf, w, h, &data)) return nullptr;
+    spk_params params;
+    ParamStorage store;
+    if (!marshal_params(env, paramsObj, &params, &store)) {
+        throw_runtime(env, "spektra: failed to marshal scene observation parameters");
+        return nullptr;
+    }
+    JniCancellation probe(env, cancellation);
+    if (!probe.initialize()) return nullptr;
+    const spk_image image{data, w, h, static_cast<int>(SPK_CS_PROPHOTO)};
+    double values[SPK_SCENE_LATITUDE_OBSERVATION_VALUES]{};
+    const auto status = spk_scene_latitude_observation(eng, &image, &params, ev, values,
+                                                       probe.callback(), probe.context());
+    if (status != SPK_OK) { throw_status(env, status); return nullptr; }
+    auto out = env->NewDoubleArray(SPK_SCENE_LATITUDE_OBSERVATION_VALUES);
+    if (out) env->SetDoubleArrayRegion(out, 0, SPK_SCENE_LATITUDE_OBSERVATION_VALUES, values);
+    return out;
+} catch (const std::bad_alloc&) {
+    throw_native_oom(env);
+    return nullptr;
+} catch (const std::exception& e) {
+    throw_cpp_exception(env, e);
+    return nullptr;
+} catch (...) {
+    throw_unknown_cpp_exception(env);
+    return nullptr;
+}
+
 /*
  * nativeBakeCubeLut(handle, paramsObj, size, shaper, cancellation)
  *     -> LutBakeResult or null.

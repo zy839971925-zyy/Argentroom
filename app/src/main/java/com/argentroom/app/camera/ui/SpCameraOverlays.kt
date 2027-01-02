@@ -340,7 +340,10 @@ internal fun BoxScope.FocusOverlay(
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (locked) SpCamGlyphIcon(SpCamGlyph.METERING, SpStyle.accent, Modifier.size(10.dp).padding(end = 1.dp))
+            if (locked) {
+                val meterGlyph = with(density) { 10.sp.toDp().coerceIn(10.dp, 22.dp) }
+                SpCamGlyphIcon(SpCamGlyph.METERING, SpStyle.accent, Modifier.size(meterGlyph))
+            }
             Text(
                 badge, style = SpDesign.badge, color = tint, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(start = if (locked) 3.dp else 0.dp),

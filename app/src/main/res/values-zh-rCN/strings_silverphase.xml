@@ -226,8 +226,10 @@
     <string name="sp_latitude_within">范围内</string>
     <string name="sp_latitude_above">高于</string>
     <string name="sp_latitude_held">%1$.2f 档保留 · %2$+.2f → %3$+.2f EV</string>
-    <string name="sp_latitude_whole_scene">统计完整输入场景；裁切不改变测光。</string>
+    <string name="sp_latitude_whole_scene">整幅输入预览取样 · 非成片直方图</string>
     <string name="sp_latitude_measuring">正在测量场景与胶片/相纸宽容度…</string>
     <string name="sp_latitude_failed">宽容度测量失败：%1$s</string>
     <string name="sp_latitude_retry">重试</string>
+    <string name="sp_latitude_paused">松手后更新测量</string>
+    <string name="sp_latitude_refreshing">正在更新场景测量…</string>
 </resources>

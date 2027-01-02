@@ -5,16 +5,20 @@
 package com.argentroom.app.settings
 
 import com.argentroom.app.R
+import com.argentroom.app.silverphase.spControlId
 import com.argentroom.app.*
 import com.argentroom.app.diagnostics.*
 import com.argentroom.app.editor.*
 import com.argentroom.app.library.*
 import com.argentroom.app.ui.*
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -27,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,6 +73,13 @@ internal fun SettingsDestination(
         { detail, open -> SettingsDetailContent(detail, open) },
     settings: @Composable (selected: SettingsDetail?, open: (SettingsDetail) -> Unit) -> Unit,
 ) {
+    val searchOpen = rememberSaveable { mutableStateOf(false) }
+    val searchAction: @Composable RowScope.() -> Unit = {
+        IconButton(onClick = { searchOpen.value = true }, modifier = Modifier.spControlId("ar_settings_directory")) {
+            Icon(MaterialSymbols.Search, contentDescription = stringResource(R.string.settings_directory))
+        }
+    }
+    CompositionLocalProvider(LocalSettingsDirectoryOpen provides searchOpen) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val title = stringResource(R.string.editor_action_settings)
         // Read here: inside the pane lambdas the BoxWithConstraints receiver is not implicitly reachable.
@@ -75,10 +87,10 @@ internal fun SettingsDestination(
         // Held across a fold/unfold so the wide layout comes back on the page it showed.
         var detail by rememberSaveable { mutableStateOf<SettingsDetail?>(null) }
         if (!settingsTwoPane(windowWidthDp)) {
-            NavScaffold(title, onBack = onBack) { settings(null, onOpenDetail) }
+            NavScaffold(title, onBack = onBack, actions = searchAction) { settings(null, onOpenDetail) }
         } else ListDetailPanes(
             listWidthDp = sidePaneWidthDp(windowWidthDp),
-            list = { NavScaffold(title, onBack = onBack) { settings(detail) { detail = it } } },
+            list = { NavScaffold(title, onBack = onBack, actions = searchAction) { settings(detail) { detail = it } } },
             detail = {
                 val selected = detail
                 DetailPane(stringResource(selected?.titleRes ?: R.string.settings_detail_directory)) {
@@ -93,6 +105,7 @@ internal fun SettingsDestination(
                 }
             },
         )
+    }
     }
 }
 

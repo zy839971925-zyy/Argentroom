@@ -1,6 +1,6 @@
 /*
  * Argentroom — MobileLatitudeGraph.swift on Compose. GPLv3.
- * 108dp canvas: −8…+8 EV axis, the scene's distribution (square-root height, grey inside the
+ * Measured canvas: ≤−8…≥+8 EV axis, the scene's distribution (square-root height, grey inside the
  * medium's boundaries and orange outside), dashed boundaries with their EV, the print's tonal
  * separation band, then the below / within / above shares and the stops held.
  */
@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -49,7 +50,8 @@ import kotlin.math.sqrt
 internal sealed interface SpLatitudeUi {
     data object Idle : SpLatitudeUi
     data object Measuring : SpLatitudeUi
-    data class Ready(val latitude: SpLatitude, val refreshing: Boolean) : SpLatitudeUi
+    data object Paused : SpLatitudeUi
+    data class Ready(val latitude: SpLatitude, val refreshing: Boolean, val pausedByEdit: Boolean = false) : SpLatitudeUi
     data class Failed(val message: String) : SpLatitudeUi
 }
 
@@ -58,14 +60,30 @@ internal fun SpLatitudeGraph(latitude: SpLatitude, modifier: Modifier = Modifier
     val measurer = rememberTextMeasurer()
     val label = SpDesign.instrument.copy(color = SpStyle.secondary)
     val a11y = spS(R.string.sp_latitude_a11y)
+    val density = LocalDensity.current
+    val axisMeasure = measurer.measure("≥+8", label)
+    val labelHeight = with(density) { axisMeasure.size.height.toDp() }
+    val plotBins = remember(latitude) {
+        val centres = latitude.centres
+        val displayed = latitude.bins.indices.filter { centres[it] in -8.0..8.0 }
+            .map { centres[it] to latitude.bins[it] }.toMutableList()
+        // Do not make an extreme black or clipped highlight disappear just
+        // because the compact plot has a narrower axis than the statistics.
+        if (displayed.isNotEmpty()) {
+            displayed[0] = displayed.first().let { (ev, f) -> ev to (f +
+                latitude.bins.indices.filter { centres[it] < -8.0 }.sumOf { latitude.bins[it] }) }
+            displayed[displayed.lastIndex] = displayed.last().let { (ev, f) -> ev to (f +
+                latitude.bins.indices.filter { centres[it] > 8.0 }.sumOf { latitude.bins[it] }) }
+        }
+        displayed
+    }
     Column(modifier.fillMaxWidth().semantics { contentDescription = a11y }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(108.dp).clipToBounds()) {
+        Canvas(Modifier.fillMaxWidth().height(98.dp + labelHeight).clipToBounds()) {
             val w = size.width
             val plotH = 78.dp.toPx()
             val bandY = 82.dp.toPx()
             fun x(ev: Double): Float = ((ev + 8) / 16 * w).toFloat()
-            val centres = latitude.centres
-            val bins = latitude.bins.indices.filter { centres[it] in -8.0..8.0 }.map { centres[it] to latitude.bins[it] }
+            val bins = plotBins
             val peak = maxOf(bins.maxOfOrNull { sqrt(maxOf(0.0, it.second)) } ?: 0.0, 1e-9)
             val half = (latitude.hiEV - latitude.loEV) / maxOf(1, latitude.bins.size) / 2
             drawRect(SpStyle.ink.copy(alpha = 0.1f), size = Size(w, plotH))
@@ -106,18 +124,24 @@ internal fun SpLatitudeGraph(latitude: SpLatitude, modifier: Modifier = Modifier
                     SpStyle.primary.copy(alpha = 0.8f), Offset(x(ev), 1f), Offset(x(ev), bandY + 6.dp.toPx()),
                     strokeWidth = 0.75.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx())),
                 )
-                drawLabel(measurer, "%+.2f".format(ev), x(ev), 2f, w, label)
+                // Boundary EVs already have a readable text receipt below
+                // the chart. Keep the dashed marks free of overlapping labels.
             }
-            for (ev in -8..8 step 2) {
-                drawLabel(measurer, if (ev > 0) "+$ev" else "$ev", x(ev.toDouble()), 94.dp.toPx(), w, label)
+            val labelWidth = maxOf(axisMeasure.size.width.toFloat(), measurer.measure("≤−8", label).size.width.toFloat())
+            val tickStep = when {
+                w >= 9 * (labelWidth + 4.dp.toPx()) -> 2
+                w >= 5 * (labelWidth + 4.dp.toPx()) -> 4
+                else -> 8
+            }
+            for (ev in -8..8 step tickStep) {
+                val text = when (ev) { -8 -> "≤−8"; 8 -> "≥+8"; else -> if (ev > 0) "+$ev" else "$ev" }
+                drawLabel(measurer, text, x(ev.toDouble()), 94.dp.toPx(), w, label)
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Share(spS(R.string.sp_latitude_below), latitude.below, warns = true)
-            Spacer(Modifier.weight(1f))
-            Share(spS(R.string.sp_latitude_within), latitude.within, warns = false)
-            Spacer(Modifier.weight(1f))
-            Share(spS(R.string.sp_latitude_above), latitude.above, warns = true)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Share(spS(R.string.sp_latitude_below), latitude.below, warns = true, modifier = Modifier.weight(1f), align = Alignment.Start)
+            Share(spS(R.string.sp_latitude_within), latitude.within, warns = false, modifier = Modifier.weight(1f), align = Alignment.CenterHorizontally)
+            Share(spS(R.string.sp_latitude_above), latitude.above, warns = true, modifier = Modifier.weight(1f), align = Alignment.End)
         }
         Text(
             spS(R.string.sp_latitude_held).format(latitude.stopsHeld, latitude.shadow, latitude.highlight),
@@ -132,22 +156,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabel(
 ) {
     val m = measurer.measure(text, style)
     val tw = m.size.width.toFloat()
-    val edge = 42.dp.toPx()
-    val left = when {
-        cx < edge -> cx.coerceAtLeast(2f)
-        cx > w - edge -> (cx - tw).coerceAtMost(w - 2f - tw)
-        else -> cx - tw / 2
-    }.coerceIn(0f, maxOf(0f, w - tw))
+    val left = (cx - tw * .5f).coerceIn(0f, maxOf(0f, w - tw))
     drawText(m, topLeft = Offset(left, top))
 }
 
 @Composable
-private fun Share(title: String, value: Double, warns: Boolean) {
-    Text(
-        "$title %.1f%%".format(value * 100),
-        style = SpDesign.instrument,
-        color = if (warns && value >= 0.005) SpStyle.accent else SpStyle.secondary,
-    )
+private fun Share(title: String, value: Double, warns: Boolean, modifier: Modifier, align: Alignment.Horizontal) {
+    Column(modifier, horizontalAlignment = align) {
+        Text(title, style = SpDesign.caption, color = SpStyle.secondary)
+        Text("%.1f%%".format(value * 100), style = SpDesign.instrument,
+            color = if (warns && value >= 0.005) SpStyle.accent else SpStyle.primary)
+    }
 }
 
 /** The graph's slot in the 拍摄 panel: measuring, the graph, or the failure with a retry. */
@@ -156,7 +175,15 @@ internal fun SpLatitudeSection(ui: SpLatitudeUi, onRetry: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 152.dp).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         when (ui) {
             SpLatitudeUi.Idle, SpLatitudeUi.Measuring -> Text(spS(R.string.sp_latitude_measuring), style = SpDesign.caption, color = SpStyle.secondary)
-            is SpLatitudeUi.Ready -> SpLatitudeGraph(ui.latitude)
+            SpLatitudeUi.Paused -> Text(spS(R.string.sp_latitude_paused), style = SpDesign.caption, color = SpStyle.secondary)
+            is SpLatitudeUi.Ready -> Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (ui.pausedByEdit || ui.refreshing) Text(
+                    spS(if (ui.pausedByEdit) R.string.sp_latitude_paused else R.string.sp_latitude_refreshing),
+                    style = SpDesign.caption, color = SpStyle.secondary, modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+                SpLatitudeGraph(ui.latitude)
+            }
             is SpLatitudeUi.Failed -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(spS(R.string.sp_latitude_failed).format(ui.message), style = SpDesign.caption, color = SpStyle.secondary, textAlign = TextAlign.Center)
                 SpTextAction(spS(R.string.sp_latitude_retry), onClick = onRetry)

@@ -96,7 +96,9 @@ internal fun SettingsScreen(
     val directory = remember { SettingsDirectory() }
     var storageOpen by rememberSaveable { mutableStateOf(false) }
     if (storageOpen) SettingsStorageDialog { storageOpen = false }
-    var directoryOpen by rememberSaveable { mutableStateOf(false) }
+    val toolbarDirectory = LocalSettingsDirectoryOpen.current
+    val localDirectory = rememberSaveable { mutableStateOf(false) }
+    var directoryOpen by (toolbarDirectory ?: localDirectory)
     if (directoryOpen) SettingsDirectoryDialog(directory, { directoryOpen = false }) { target ->
         directoryOpen = false
         scope.launch { directory.reveal(target, scrollState, reduceMotion) }
@@ -122,7 +124,7 @@ internal fun SettingsScreen(
             supporting = stringResource(R.string.settings_not_persisted),
             supportingLive = true, onClick = retryPersistence,
         )
-        androidx.compose.material3.FilledTonalButton(
+        if (toolbarDirectory == null) androidx.compose.material3.FilledTonalButton(
             onClick = { directoryOpen = true },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).spControlId("ar_settings_directory"),
         ) {

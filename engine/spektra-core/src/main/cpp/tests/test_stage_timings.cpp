@@ -12,12 +12,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "spektra.h"
 #include "profiles/json_min.h"
 #include "runtime/stage_timer.h"
+#include "model/scene_latitude.h"
 
 namespace {
 int g_fail = 0;
@@ -178,6 +181,22 @@ int main(int argc, char** argv) {
     export_meter(band_image, p, "banded export records whole uncropped EV once");
     spk_set_band_render_limits(0, 0);
     check(spk_band_render_bands() > before_bands, "banded route really executed");
+    // Cancellation must interrupt direct metering inside its native row
+    // dispatch, not merely check a token before and after a full scene scan.
+    {
+        std::vector<float> large(1700u * 40u * 3u, 0.184f);
+        spk_image meter_image{large.data(),1700,40,SPK_CS_PROPHOTO};
+        p.auto_exposure_method = "protect_shadows";
+        int polls = 0;
+        double ev = -99.0;
+        const auto cancelled = spk_meter_exposure_ev_cancellable(
+            eng, &meter_image, &p, &ev, [](void* state) -> int {
+                return ++*static_cast<int*>(state) >= 3;
+            }, &polls);
+        check(cancelled == SPK_ERR_CANCELLED && polls >= 3 && ev == 0.0,
+              "direct meter cancellation discards any unfinished value");
+        p.auto_exposure_method = "center_weighted";
+    }
     p.auto_exposure = 0;
     export_meter(img, p, "meter OFF never reports prior export EV");
     // Neither an unfinished/failed render nor an unrelated preview may
@@ -195,6 +214,66 @@ int main(int argc, char** argv) {
     check(spk_simulate_preview(eng, &img, &p, &preview) == SPK_OK &&
           !spk::export_film_meter_ev(spk::stage_timing_render_id(), &stale), "preview is not exact export evidence");
     spk_image_free(&preview);
+    // Scientific observation uses the exact native Y/placement transform,
+    // not the old power-norm histogram or a transform of bin centres.
+    {
+        spk_params scene;
+        spk_default_params(&scene);
+        scene.film_profile = "kodak_portra_400";
+        scene.print_profile = "kodak_portra_endura";
+        scene.scene_latitude_active = 0;
+        std::vector<float> stripes(131072u * 3u, 0.f);
+        for (size_t i = 0; i < stripes.size()/3; ++i)
+            stripes[3*i+(i%2)] = 1.0f; // old fixed stride would see only one color
+        spk_image field{stripes.data(),512,256,SPK_CS_PROPHOTO};
+        double a[SPK_SCENE_LATITUDE_OBSERVATION_VALUES]{}, b[SPK_SCENE_LATITUDE_OBSERVATION_VALUES]{};
+        check(spk_scene_latitude_observation(eng,&field,&scene,0,a,nullptr,nullptr)==SPK_OK &&
+              a[128]==65536.0 && a[129]==0.0, "bounded whole-source observation");
+        const int red=int((std::log2(0.2880402/0.184)+16)*4);
+        const int green=int((std::log2(0.7118741/0.184)+16)*4);
+        check(a[red]>.49 && a[red]<.51 && a[green]>.49 && a[green]<.51,
+              "stratification avoids aliasing alternating saturated pixels");
+        check(spk_scene_latitude_observation(eng,&field,&scene,0,b,nullptr,nullptr)==SPK_OK &&
+              std::memcmp(a,b,sizeof(a))==0, "scene observation exactly repeatable");
+        std::vector<float> samples={0,0,0,100,0,0,0,.1f,0,0,0,1,-.01f,.8f,.1f,
+            .1f,.1f,.1f,std::numeric_limits<float>::quiet_NaN(),0,0};
+        spk_image small{samples.data(),7,1,SPK_CS_PROPHOTO};
+        scene.scene_latitude_active=1;
+        scene.scene_latitude_highlight_knee=0;
+        scene.scene_latitude_highlight_room=1;
+        scene.scene_latitude_shadow_knee=-1;
+        scene.scene_latitude_shadow_room=1;
+        scene.scene_latitude_max_lift=2;
+        check(spk_scene_latitude_observation(eng,&small,&scene,1,a,nullptr,nullptr)==SPK_OK &&
+            a[128]==6.0 && a[129]==1.0 && a[0]>=1.0/6.0,
+            "finite black is counted and nonfinite input is excluded");
+        spk::SceneLatitudeParams sl;
+        sl.active=true;sl.highlight_knee=0;sl.highlight_room=1;sl.shadow_knee=-1;sl.shadow_room=1;sl.max_lift=2;
+        double expected[128]{};
+        for (size_t i=0;i<6;++i) {
+            double rgb[]{2*double(samples[i*3]),2*double(samples[i*3+1]),2*double(samples[i*3+2])};
+            spk::scene_latitude_apply(sl,rgb);
+            double y=.2880402*std::max(0.0,rgb[0])+.7118741*std::max(0.0,rgb[1])+
+                .0000857*std::max(0.0,rgb[2]);
+            int bin=y>0?std::clamp(int((std::log2(y/.184)+16)*4),0,127):0;
+            expected[bin]+=1.0/6.0;
+        }
+        bool parity=true;
+        for(int i=0;i<128;++i)parity=parity && std::fabs(expected[i]-a[i])<1e-12;
+        check(parity, "observation reports actual per-sample native scene transform");
+        scene.digital_intermediate=1;scene.scan_film=0;
+        check(spk_scene_latitude_observation(eng,&small,&scene,1,a,nullptr,nullptr)==SPK_OK &&
+            a[129]==0.0, "DI negative route does not invent placement");
+        scene.scan_film=1;
+        check(spk_scene_latitude_observation(eng,&small,&scene,1,a,nullptr,nullptr)==SPK_OK &&
+            a[129]==1.0, "direct scan takes precedence over DI just as render does");
+        int polls=0;
+        std::fill(std::begin(b),std::end(b),-1.0);
+        check(spk_scene_latitude_observation(eng,&field,&scene,0,b,
+            [](void* state)->int{return ++*static_cast<int*>(state)>=3;},&polls)==SPK_ERR_CANCELLED &&
+            std::all_of(std::begin(b),std::end(b),[](double v){return v==-1.0;}),
+            "cancelled scene observation never publishes partial fractions");
+    }
     spk_engine_destroy(eng);
 
     std::printf(g_fail ? "test_stage_timings: FAIL\n" : "test_stage_timings: ALL OK\n");

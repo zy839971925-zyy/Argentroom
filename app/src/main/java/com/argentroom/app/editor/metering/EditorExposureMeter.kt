@@ -10,6 +10,7 @@ import com.argentroom.app.diagnostics.Diag
 import com.argentroom.app.look.ExposureMeterAnchor
 import com.argentroom.engine.AUTO_EXPOSURE_METHODS
 import com.argentroom.engine.SpektraEngine
+import com.argentroom.app.render.runCancellableNative
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -91,7 +92,9 @@ internal fun chooseEditorExposureMeter(
                     val ev = lease.use { pixels ->
                         withContext(dispatchers.default) {
                             currentCoroutineContext().ensureActive()
-                            processor.meterExposureEv(pixels.image, input).toFloat()
+                            runCancellableNative { cancellation ->
+                                processor.meterExposureEv(pixels.image, input, cancellation).toFloat()
+                            }
                         }
                     }
                     currentCoroutineContext().ensureActive()

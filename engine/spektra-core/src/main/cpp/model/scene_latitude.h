@@ -41,6 +41,9 @@
 #ifndef SPK_MODEL_SCENE_LATITUDE_H
 #define SPK_MODEL_SCENE_LATITUDE_H
 
+#include <array>
+#include <cstddef>
+
 namespace spk {
 
 struct SceneLatitudeParams {
@@ -67,6 +70,20 @@ void scene_latitude_apply(const SceneLatitudeParams& p, double rgb[3]);
 
 // The stop mapping alone (E -> E'), for tests and the UI's curve preview.
 double scene_latitude_map_stops(const SceneLatitudeParams& p, double stops);
+
+// Read-only analysis of the SAME pre-film luminance model; an optional graph
+// must never claim that a different power norm or a remapped bin is what the
+// renderer applied. Max 65,536 deterministic strata of the entire source.
+constexpr std::size_t kSceneLatitudeBins = 128;
+constexpr std::size_t kSceneLatitudeMaxSamples = 65536;
+struct SceneLatitudeObservation {
+    std::array<double, kSceneLatitudeBins> fractions{};
+    std::size_t samples = 0;
+    bool placed = false;
+};
+bool observe_scene_latitude(const float* rgb, std::size_t pixels, double gain,
+                            const SceneLatitudeParams& params, SceneLatitudeObservation* observation,
+                            int (*cancel)(void*) = nullptr, void* context = nullptr);
 
 }  // namespace spk
 

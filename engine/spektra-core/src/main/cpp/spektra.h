@@ -894,6 +894,15 @@ spk_status spk_meter_exposure_ev_cancellable(spk_engine*, const spk_image* in,
                                              spk_cancel_check,
                                              void* cancel_user_data);
 
+/* Read-only scene placement distribution from the supplied decoded proxy and
+ * current meter EV. The resulting 130 doubles are 128 fractions on [-16,+16]
+ * stops, valid sample count and placement-active flag. A cancellation/error
+ * never publishes a partially filled array. No film/print render is made. */
+#define SPK_SCENE_LATITUDE_OBSERVATION_VALUES 130
+spk_status spk_scene_latitude_observation(spk_engine*, const spk_image*, const spk_params*,
+                                         double meter_ev, double* out_values,
+                                         spk_cancel_check, void*);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

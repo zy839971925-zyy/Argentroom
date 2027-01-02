@@ -15,10 +15,11 @@
  *    curve and both CCTFs switched off, as Silverphase's medium_probe_params() does. The print's
  *    relative luminance Y along the ramp gives the ISO 6846-style boundaries: highlight where Y
  *    reaches 90 % of the way from black to white, shadow 0.04 density above black.
- *  - The SCENE is the whole decoded source proxy (the same linear ProPhoto buffer the preview
- *    renders from, never cropped), scaled by the engine's own auto-exposure gain
- *    (spk_meter_exposure_ev), reduced with Silverphase's default "power" norm and placed on the
- *    stop axis relative to the metered mid-grey 0.184, in 128 quarter-stop bins over -16..+16.
+ *  - The SCENE is sampled from the complete decoded active preview lease. Its EV
+ *    comes from the real engine meter. Its distribution uses the same C++ ProPhoto
+ *    luminance and scene-place transform as the current Android rendering route,
+ *    not Silverphase's different power norm nor a remapping of bin centres.
+ *    Finite black samples count below the toe; nonfinite values are excluded.
  *  - Exp. Comp. is applied in the film's expose stage, after the meter, so like Silverphase it
  *    moves the medium's boundaries (re-probed) and not the scene statistic.
  * Nothing here is an RGB histogram of the rendered photograph.
@@ -28,12 +29,11 @@ package com.argentroom.app.silverphase
 import com.argentroom.app.editor.*
 import com.argentroom.engine.ColorSpace
 import com.argentroom.engine.LinearImage
+import com.argentroom.engine.RenderCancellation
 import com.argentroom.engine.SpektraEngine
 import com.argentroom.engine.SpektraParams
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.floor
-import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -100,16 +100,15 @@ internal object SpLatitudeMeter {
     private const val RAMP_ROWS = 8
     private const val RAMP_LO = -12.0
     private const val RAMP_HI = 12.0
-    private const val DOMAIN_STOPS = 24.0
     const val BINS = 128
     const val LO = -16.0
     const val HI = 16.0
-    private const val MAX_SCENE_SAMPLES = 1 shl 16
 
     // The medium only depends on its probe params, so the last one is kept (engine.cpp keeps
     // it on the session the same way: a crop or a grain toggle does not re-probe).
     private var mediumKey: SpektraParams? = null
     private var medium: SpMedium? = null
+    private var mediumEngine: java.lang.ref.WeakReference<SpektraEngine>? = null
 
     /** Silverphase medium_probe_params(), on the Android parameter surface. */
     fun probeParams(p: SpektraParams): SpektraParams = p.copy(
@@ -144,16 +143,24 @@ internal object SpLatitudeMeter {
     )
 
     @Synchronized
-    fun medium(engine: SpektraEngine, params: SpektraParams): SpMedium {
+    fun medium(engine: SpektraEngine, params: SpektraParams, cancellation: RenderCancellation? = null): SpMedium {
         val probe = probeParams(params)
         val cached = medium
-        if (cached != null && mediumKey == probe) return cached
-        val m = probeMedium(engine, probe)
-        mediumKey = probe; medium = m
+        // These fields cannot affect a probe with AE and crop disabled.
+        // A change in meter lock or crop position need not rebuild the medium.
+        val probeKey = probe.copy(
+            camera = probe.camera.copy(autoExposureMethod = "center_weighted", autoExposureLocked = false,
+                autoExposureLockEv = 0f, meteringPoint = null, meteringPointRotation = null),
+            io = probe.io.copy(cropCenter = 0.5f to 0.5f, cropSize = 0.1f to 0.1f),
+        )
+        if (cached != null && mediumEngine?.get() === engine && mediumKey == probeKey) return cached
+        val m = probeMedium(engine, probe, cancellation)
+        checkLatitudeCancellation(cancellation)
+        mediumKey = probeKey; medium = m; mediumEngine = java.lang.ref.WeakReference(engine)
         return m
     }
 
-    private fun probeMedium(engine: SpektraEngine, probe: SpektraParams): SpMedium {
+    private fun probeMedium(engine: SpektraEngine, probe: SpektraParams, cancellation: RenderCancellation?): SpMedium {
         val ev = DoubleArray(RAMP_SAMPLES) { RAMP_LO + (RAMP_HI - RAMP_LO) * it / (RAMP_SAMPLES - 1) }
         val buf = ByteBuffer.allocateDirect(RAMP_SAMPLES * RAMP_ROWS * 3 * 4).order(ByteOrder.nativeOrder())
         val fb = buf.asFloatBuffer()
@@ -164,7 +171,7 @@ internal object SpLatitudeMeter {
         val image = LinearImage.fromDataLease(buf, RAMP_SAMPLES, RAMP_ROWS, lease = AutoCloseable { })
         val y = DoubleArray(RAMP_SAMPLES)
         image.use { img ->
-            engine.simulate(img, probe).use { result ->
+            engine.simulate(img, probe, cancellation = cancellation).use { result ->
                 result.acquireDataLease().use { lease ->
                     val out = lease.data.order(ByteOrder.nativeOrder()).asFloatBuffer()
                     val w = result.width; val h = result.height
@@ -199,82 +206,24 @@ internal object SpLatitudeMeter {
         return SpMedium(ev, y, black, white, s, hgh)
     }
 
-    /** scene_latitude_sample() + scene_stats(): the stop of each pixel, binned. */
-    fun sceneHistogram(rgb: java.nio.FloatBuffer, pixels: Int, gain: Double): Pair<DoubleArray, Int> {
-        val bins = DoubleArray(BINS)
-        val step = maxOf(1, pixels / MAX_SCENE_SAMPLES)
-        val width = (HI - LO) / BINS
-        var count = 0
-        var i = 0
-        while (i < pixels) {
-            val o = i * 3
-            val r = maxOf(rgb.get(o) * gain, 0.0); val g = maxOf(rgb.get(o + 1) * gain, 0.0); val b = maxOf(rgb.get(o + 2) * gain, 0.0)
-            val s2 = r * r + g * g + b * b
-            val v = if (s2 > 0.0) (r * r * r + g * g * g + b * b * b) / s2 else 0.0
-            if (v > 0.0 && v.isFinite()) {
-                val e = log2(v / MIDGRAY).coerceIn(-DOMAIN_STOPS, DOMAIN_STOPS)
-                bins[floor((e - LO) / width).toInt().coerceIn(0, BINS - 1)] += 1.0
-                count++
-            }
-            i += step
-        }
-        if (count > 0) for (k in bins.indices) bins[k] /= count.toDouble()
-        return bins to count
-    }
-
-    /** placed_histogram() through the Android engine's scene-latitude map (model/scene_latitude.cpp). */
-    fun placed(hist: DoubleArray, sl: com.argentroom.engine.SceneLatitudeParams): DoubleArray {
-        val hiOn = sl.highlightRoom > 0f; val loOn = sl.shadowRoom > 0f
-        if (!sl.active || (!hiOn && !loOn)) return hist
-        val m = sl.rolloff.toDouble().coerceIn(1.0, 4.0)
-        fun compress(d: Double, h: Double): Double =
-            if (!(d > 0.0)) d else when (m) {
-                2.0 -> d * h / sqrt(h * h + d * d)
-                1.0 -> d * h / (h + d)
-                else -> d * h / (h.pow(m) + d.pow(m)).pow(1.0 / m)
-            }
-        fun map(e: Double): Double {
-            var f = when {
-                hiOn && e > sl.highlightKnee -> sl.highlightKnee + compress(e - sl.highlightKnee, sl.highlightRoom.toDouble())
-                loOn && e < sl.shadowKnee -> sl.shadowKnee - compress(sl.shadowKnee - e, sl.shadowRoom.toDouble())
-                else -> e
-            }
-            var d = f - e
-            if (d > 0.0) { val l = if (sl.maxLift > 0f) sl.maxLift.toDouble() else 4.0; d = d * l / sqrt(l * l + d * d) }
-            f = e + d
-            return f
-        }
-        val sub = 8
-        val width = (HI - LO) / BINS
-        val out = DoubleArray(BINS)
-        for (b in hist.indices) {
-            val f = hist[b]; if (f == 0.0) continue
-            for (k in 0 until sub) {
-                val e = LO + (b + (k + 0.5) / sub) * width
-                out[floor((map(e) - LO) / width).toInt().coerceIn(0, BINS - 1)] += f / sub
-            }
-        }
-        return out
+    private fun checkLatitudeCancellation(cancellation: RenderCancellation?) {
+        if (cancellation?.isCancellationRequested == true) throw kotlinx.coroutines.CancellationException("latitude superseded")
     }
 
     /** Whole measurement on a source proxy; heavy (one engine render of the ramp when the medium changed). */
-    fun measure(engine: SpektraEngine, source: LinearImage, params: SpektraParams): SpLatitude {
-        val meterEv = engine.meterExposureEv(source, params)
-        val gain = (2.0.pow(meterEv)).toFloat().toDouble()   // narrowed to float32 like the node
-        val (hist, count) = source.acquireDataLease().use { lease ->
-            val fb = lease.data.order(ByteOrder.nativeOrder()).asFloatBuffer()
-            sceneHistogram(fb, source.width * source.height, gain)
-        }
-        if (count == 0) throw SpLatitudeException("the frame has no positive pixels")
-        val med = medium(engine, params)
-        val sl = params.camera.sceneLatitude
-        val placed = placed(hist, sl)
+    fun measure(engine: SpektraEngine, source: LinearImage, params: SpektraParams,
+                cancellation:RenderCancellation?=null): SpLatitude {
+        checkLatitudeCancellation(cancellation)
+        val meterEv = engine.meterExposureEv(source, params, cancellation)
+        val observation = engine.sceneLatitudeObservation(source, params, meterEv, cancellation)
+        if (observation.samples == 0) throw SpLatitudeException("the frame has no finite scene samples")
+        val med = medium(engine, params, cancellation)
         // 128 points are enough to draw (engine.cpp keeps every 8th ramp sample).
         val idx = med.ev.indices.step(8).toList()
         return SpLatitude(
-            bins = placed, loEV = LO, hiEV = HI, shadow = med.shadowEv, highlight = med.highlightEv,
+            bins = observation.bins, loEV = LO, hiEV = HI, shadow = med.shadowEv, highlight = med.highlightEv,
             rampEV = DoubleArray(idx.size) { med.ev[idx[it]] }, rampY = DoubleArray(idx.size) { med.y[idx[it]] },
-            yWhite = med.yWhite, samples = count, meterEv = meterEv, placed = placed !== hist,
+            yWhite = med.yWhite, samples = observation.samples, meterEv = meterEv, placed = observation.placed,
         )
     }
 }

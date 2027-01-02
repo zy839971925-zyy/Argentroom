@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 
 namespace spk {
 
@@ -90,6 +92,52 @@ void scene_latitude_apply(const SceneLatitudeParams& p, double rgb[3]) {
     const double y = kYr * std::max(rgb[0], 0.0) + kYg * std::max(rgb[1], 0.0) +
                      kYb * std::max(rgb[2], 0.0);
     for (int c = 0; c < 3; ++c) rgb[c] = k * (y + k * (rgb[c] - y));
+}
+
+bool observe_scene_latitude(const float* rgb, std::size_t pixels, double gain,
+                            const SceneLatitudeParams& params, SceneLatitudeObservation* observation,
+                            int (*cancel)(void*), void* context) {
+    if (!rgb || !pixels || pixels > std::numeric_limits<std::size_t>::max()/3 || !observation || !finite_pos(gain)) return false;
+    *observation = {};
+    constexpr double lo = -16.0, hi = 16.0;
+    constexpr double width = (hi - lo) / kSceneLatitudeBins;
+    const std::size_t n = std::min(pixels, kSceneLatitudeMaxSamples);
+    const std::size_t base = pixels / n, extra = pixels % n;
+    const bool placed = params.engaged();
+    for (std::size_t i = 0; i < n; ++i) {
+        if ((i % 512) == 0 && cancel && cancel(context)) return false;
+        // A fixed row-major stride can sample only a repeating tile, edge or
+        // sensor pattern. Jitter deterministically within equal bounded
+        // strata; all pixels are read when the source is already small.
+        const std::size_t left = i * base + std::min(i, extra);
+        const std::size_t span = base + (i < extra ? 1 : 0);
+        uint64_t hash = uint64_t(i) + UINT64_C(0x9e3779b97f4a7c15);
+        hash = (hash ^ (hash >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+        hash = (hash ^ (hash >> 27)) * UINT64_C(0x94d049bb133111eb);
+        hash ^= hash >> 31;
+        const auto index = (left + std::size_t(hash % span)) * 3;
+        double c[3] = {double(rgb[index]) * gain,
+                       double(rgb[index + 1]) * gain,
+                       double(rgb[index + 2]) * gain};
+        if (!std::isfinite(c[0]) || !std::isfinite(c[1]) || !std::isfinite(c[2])) continue;
+        if (placed) scene_latitude_apply(params, c);
+        if (!std::isfinite(c[0]) || !std::isfinite(c[1]) || !std::isfinite(c[2])) continue;
+        const double y = kYr * std::max(c[0], 0.0) + kYg * std::max(c[1], 0.0) +
+                         kYb * std::max(c[2], 0.0);
+        if (!std::isfinite(y)) continue;
+        // A finite black pixel is real scene content, not a missing sample.
+        // Count it below the toe, rather than biasing every reported fraction.
+        const double e = y > 0.0 ? std::clamp(std::log2(y / kMidGrey), lo, hi) : lo;
+        const int bin = std::clamp(static_cast<int>((e - lo) / width), 0, int(kSceneLatitudeBins) - 1);
+        observation->fractions[std::size_t(bin)] += 1.0;
+        ++observation->samples;
+    }
+    if (cancel && cancel(context)) return false;
+    if (observation->samples) {
+        for (double& count : observation->fractions) count /= double(observation->samples);
+    }
+    observation->placed = placed;
+    return true;
 }
 
 }  // namespace spk
