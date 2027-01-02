@@ -98,6 +98,8 @@ class DecodeTimings {
     var usedProfiledSoftwareBands: Boolean = false
     /** True when an API 34+ Ultra HDR gainmap was reconstructed into scene-linear ProPhoto RGB. */
     var reconstructedHdrGainMap: Boolean = false
+    /** True for the exact repeated-gain specialization, never a quality switch. */
+    internal var usedRepeatedGainMapKernel: Boolean = false
     var cameraBaseOnly: Boolean = false
     internal var jpegHdrEvidence=JpegHdrInputEvidence.UNKNOWN
     internal var advertisedJpegGainMap=false
@@ -120,6 +122,7 @@ class DecodeTimings {
         }
         return "bitmapProfile=${bitmapProfileId ?: "unknown"} ingress=$route " +
             "gainMapAdvertised=$advertisedJpegGainMap gainMapRecovered=$recoveredJpegGainMap " +
+            "gainMapRepeatedKernel=$usedRepeatedGainMapKernel " +
             "codecMs=$bitmapDecodeMs ingressMs=$convertMs orientDeg=$orientationDegrees " +
             "orientMirror=$orientationMirrored orientFused=$fusedOrientation geomMs=$separateGeometryMs " +
             "profileSoftwareBands=$usedProfiledSoftwareBands"
@@ -562,6 +565,7 @@ fun bitmapToLinearProPhoto(
     allowEciEquivalent: Boolean = false,
 ): LinearImage {
     val convertStart = System.nanoTime()
+    timings?.usedRepeatedGainMapKernel = false
     val w = src.width
     val h = src.height
     val byteCount = checkedRgbFloatByteCount(w, h, "bitmap conversion")
@@ -613,7 +617,14 @@ fun bitmapToLinearProPhoto(
         val extractedGain = if (Build.VERSION.SDK_INT >= 34 && src.hasGainmap()) {
             tryExtractGainMap(src)
         } else null
+        // Classify once per decoded image. High-entropy maps retain the
+        // original converter, rather than pay speculative per-pixel work.
+        val repeatedGainColumns = extractedGain?.takeIf { gain ->
+            gainMapRepeatEvidence(gain.pixels, gain.width, gain.height,
+                gain.singleChannel, gain.alphaPlane)
+        }?.let { gain -> GainMapColumnPlan(w, gain.width) }
         timings?.reconstructedHdrGainMap = extractedGain != null
+        timings?.usedRepeatedGainMapKernel = repeatedGainColumns != null
         if(timings!=null&&Build.VERSION.SDK_INT>=34&&src.hasGainmap()){
             timings.jpegHdrEvidence=if(extractedGain!=null)JpegHdrInputEvidence.RECONSTRUCTED
                 else JpegHdrInputEvidence.UNSUPPORTED_GAIN_MAP
@@ -709,7 +720,26 @@ fun bitmapToLinearProPhoto(
             }
             getPixelsNs += System.nanoTime() - t0
             val n = w * rows
-            if (extractedGain != null) {
+            if (extractedGain != null && repeatedGainColumns != null) {
+                convertRepeatedGainMapBand(
+                    rowPix = rowPix,
+                    width = w,
+                    rows = rows,
+                    yStart = y,
+                    totalHeight = h,
+                    gainPixels = extractedGain.pixels,
+                    gw = extractedGain.width,
+                    gh = extractedGain.height,
+                    singleChannel = extractedGain.singleChannel,
+                    params = extractedGain.params,
+                    srgbLut = lut,
+                    srgbToProPhoto = wideMatrix ?: m,
+                    linearBase = linearTerms != null,
+                    outBand = band,
+                    alphaPlane = extractedGain.alphaPlane,
+                    columns = repeatedGainColumns,
+                )
+            } else if (extractedGain != null) {
                 convertSdrBandWithGainMap(
                     rowPix = rowPix,
                     width = w,
