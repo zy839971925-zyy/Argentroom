@@ -2,6 +2,9 @@
 # Development only: no secrets, release, formal APK signing, or repository writes.
 name: Camera original and gallery transaction evidence
 on:
+  push:
+    branches: ['qa/tele-meter-evidence-6cf02f9']
+    paths: ['.github/workflows/camera-reliability-evidence.yml']
   workflow_dispatch:
     inputs:
       evidence:
@@ -21,6 +24,8 @@ on:
           - indoor-color
 permissions:
   contents: read
+env:
+  QUALIFIED_SHA: ${{ github.event_name == 'push' && '6cf02f99bade5f9a9a4ff93837ac125ecc0071dc' || github.sha }}
 concurrency:
   group: camera-transaction-evidence-${{ github.sha }}
   cancel-in-progress: true
@@ -32,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.QUALIFIED_SHA }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -44,7 +49,7 @@ jobs:
       - name: Verify snapshot and pinned Android tools
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$QUALIFIED_SHA"
           test "$(uname -m)" = x86_64
           sdkmanager --install "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
@@ -85,7 +90,7 @@ jobs:
           key: camera-robolectric-api35-i7-sha512-5fc64ffccf4788154
       - name: Compile and run affected storage, export and camera UI contracts
         env:
-          EVIDENCE: ${{ inputs.evidence }}
+          EVIDENCE: ${{ github.event_name == 'push' && 'tele-meter-ui' || inputs.evidence }}
           ARGENTROOM_DESK_PROOFS: '1'
           ARGENTROOM_STUDIO_PROOFS: '1'
         run: |
@@ -199,7 +204,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.QUALIFIED_SHA }}
           persist-credentials: false
       - name: Verify exact source
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
