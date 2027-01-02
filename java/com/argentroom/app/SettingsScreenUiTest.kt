@@ -349,16 +349,33 @@ class SettingsScreenUiTest {
         assertEquals(emptyList<UpdateAction>(), calls.updates)
     }
 
-    @Test fun unavailableNativeGpuStillOpensDiagnostics() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unavailableNativeGpuStillOpensDiagnostics() {
         val calls = show()
-        // This host has no Android native renderer; the row should fail soft, not crash.
-        // Device discovery runs on Dispatchers.IO, outside the test frame
-        // clock. Wait for its actual result, not the temporary ellipsis.
         val message = str(R.string.settings_gpu_unavailable)
+        val device = str(R.string.settings_gpu_device)
+        val proofDir = if (System.getenv("ARGENTROOM_STUDIO_PROOFS") == "1")
+            java.io.File("build/reports/studio").apply { mkdirs() } else null
+        fun proof(name: String) {
+            proofDir?.resolve("settings-gpu-$name.png")?.outputStream()?.use { out ->
+                check(compose.onRoot().captureToImage().asAndroidBitmap()
+                    .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+            }
+        }
+        // Capability discovery is an intentional disclosure. On this host
+        // there is no Android GPU: a tap must yield an honest fallback.
+        compose.onNodeWithText(device).performScrollTo().assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText(message).assertDoesNotExist()
+        proof("closed")
+        click(device)
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText(message).performScrollTo()
+        compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+        proof("open")
+        click(device)
+        compose.onNodeWithText(message).assertDoesNotExist()
         click(R.string.settings_diag_row)
         assertEquals(1, calls.diagnostics)
     }
