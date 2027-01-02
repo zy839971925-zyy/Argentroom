@@ -202,16 +202,32 @@ class CameraFocusPlacementTest {
         }
         advance(1000)
         val opened = count("opened")
-        advance(80) { reading = FocusReading.HELD }
-        val moving = count("moving")
+        // The first frame may only recompose the state change in Robolectric;
+        // sample a real temporal sequence including actual draw invalidations.
+        compose.runOnUiThread { reading = FocusReading.HELD }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val moving = (1..8).map { i ->
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            count("moving-$i")
+        }
         advance(800)
+        compose.waitForIdle()
         val closed = count("closed")
-        assertTrue("spring did not move across frames: $opened/$moving/$closed",
-            opened < moving && moving < closed)
-        advance(100) { reading = FocusReading.SEARCHING }
-        val reversing = count("reverse")
-        assertTrue("reverse interrupted the closed state", reversing < closed)
-        advance(32) { reduced = true }
+        assertTrue("spring did not produce intermediate brackets: $opened/$moving/$closed",
+            moving.any { it in (opened + 1) until closed })
+        compose.runOnUiThread { reading = FocusReading.SEARCHING }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val reversing = (1..6).map { i ->
+            compose.mainClock.advanceTimeBy(32)
+            compose.waitForIdle()
+            count("reverse-$i")
+        }
+        assertTrue("reverse interrupted the closed state: $reversing", reversing.any { it in (opened + 1) until closed })
+        advance(64) { reduced = true }
+        compose.waitForIdle()
         assertEquals("reduced motion snaps the actual state", opened, count("reduced"))
     }
 
@@ -237,7 +253,8 @@ class CameraFocusPlacementTest {
         val badge = compose.onNodeWithText("24", useUnmergedTree = true).assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         badge.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertFalse(layouts.single().hasVisualOverflow)
+        assertFalse("queue badge clipped: ${layouts.single().size} / ${layouts.single().layoutInput.constraints}",
+            layouts.single().hasVisualOverflow)
         val shutter = compose.onNodeWithContentDescription(app.getString(R.string.spcam_shutter))
         shutter.assertIsNotEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
             app.getString(R.string.camera_shutter_busy)))

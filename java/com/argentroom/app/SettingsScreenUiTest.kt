@@ -9,6 +9,7 @@ import com.argentroom.app.update.*
 import com.argentroom.app.ui.SpektraTheme
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -341,6 +342,59 @@ class SettingsScreenUiTest {
         assertTrue(calls.settings.isEmpty())
         compose.onNode(dialog and hasText(ColorSpace.SRGB.name)).performClick()
         assertEquals(listOf(SettingsAction.SetOutputColorSpace(ColorSpace.SRGB)), calls.settings)
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h600dp-port-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun toolbarDirectoryStaysAvailableAtBottomAndFindsFullWidthMixedQuery() {
+        RuntimeEnvironment.setFontScale(2f)
+        val calls = Calls()
+        compose.setContent {
+            SpektraTheme(dark=false, dynamicColor=false, studioStyle=base.studioStyle) {
+                SettingsDestination(onBack = {}, onOpenDetail = {}) { _, _ ->
+                    SettingsScreen(base.copy(reduceMotion = true), { calls.settings += it },
+                        emptyList(), emptyList(), {}, hasCamera = false)
+                }
+            }
+        }
+        val toolbar = compose.onNodeWithTag("ar_settings_directory")
+        // The actual app has one persistent toolbar control. The old inline
+        // result became unreachable after scrolling to the bottom.
+        compose.onNodeWithText(str(R.string.screen_about_title)).performScrollTo()
+        toolbar.assertIsDisplayed().performClick()
+        val field = compose.onNodeWithTag("ar_settings_directory_query")
+        field.performTextInput("诊断　ＧＰＵ")
+        val gpu = str(R.string.settings_gpu_device)
+        val dialog = hasAnyAncestor(isDialog())
+        compose.onNode(dialog and hasText(gpu)).assertIsDisplayed()
+        if (System.getenv("ARGENTROOM_STUDIO_PROOFS") == "1") {
+            val dir = java.io.File("build/reports/studio").apply { mkdirs() }
+            dir.resolve("settings-toolbar-search-mixed-2x.png").outputStream().use {
+                check(compose.onNode(isDialog()).captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+            }
+        }
+        field.performImeAction()
+        compose.onNodeWithText(gpu).assertIsDisplayed().performClick()
+        compose.waitUntil(10_000L) {
+            compose.onAllNodesWithText(str(R.string.settings_gpu_unavailable)).fetchSemanticsNodes().isNotEmpty()
+        }
+        toolbar.assertIsDisplayed().performClick()
+        field.performTextInput(str(R.string.screen_settings_start_screen))
+        compose.onNode(dialog and hasText(str(R.string.screen_settings_start_screen))).assertDoesNotExist()
+        // Search and disclosure do not write preferences.
+        assertTrue(calls.settings.isEmpty())
+    }
+
+    @Test fun directoryRanksExactTitleAheadOfCategoryAndAliasMatches() {
+        val exact = DirectoryTarget(1, "Diagnostics", "GPU", emptyList())
+        val withinCategory = DirectoryTarget(2, "GPU settings", "Cache", emptyList())
+        val alias = DirectoryTarget(3, "Output", "Render device", listOf("GPU"))
+        val normalized = normalizeSettingsQuery("ＧＰＵ")
+        val words = listOf(normalized)
+        assertEquals("gpu", normalized)
+        assertTrue(exact.relevance(normalized, words)!! < alias.relevance(normalized, words)!!)
+        assertTrue(alias.relevance(normalized, words)!! < withinCategory.relevance(normalized, words)!!)
+        assertEquals(null, exact.relevance("memory", listOf("memory")))
     }
 
     @Test fun staleUpdateOfferStaysHiddenOnOfflineBuilds() {
