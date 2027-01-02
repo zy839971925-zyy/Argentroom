@@ -269,7 +269,8 @@ private fun StageLine(stage: UpdateStage) {
         }
         when(stage) {
             is UpdateStage.Downloading -> {
-                val actual = stage.fraction.coerceIn(0f,1f)
+                val actual = if(stage.total>0)confirmedTransferFraction(stage.received,stage.total)
+                    else stage.fraction.coerceIn(0f,1f)
                 val shown = remember { Animatable(actual) }
                 LaunchedEffect(actual,reduce) {
                     if (reduce || actual <= shown.value) shown.snapTo(actual)

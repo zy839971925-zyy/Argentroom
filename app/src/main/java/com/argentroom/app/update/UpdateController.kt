@@ -22,7 +22,9 @@ internal sealed interface UpdateStage {
     data object Offer : UpdateStage
     data object Preparing : UpdateStage // checking the immutable local cache, not verifying bytes yet
     data class Downloading(val fraction: Float, val received: Long = 0, val total: Long = 0,
-        val bytesPerSecond: Long? = null) : UpdateStage
+        val bytesPerSecond: Long? = null,
+        /** Same active transfer, ordered at the measurement boundary. */
+        val sampleOrdinal: Long = 0L) : UpdateStage
     data object Verifying : UpdateStage
     data object Ready : UpdateStage
     data class ExternalReady(val uri: String, val route: InstallerRoute) : UpdateStage
@@ -118,6 +120,7 @@ internal object UpdateCheckPolicy {
 
 internal class UpdateController(
     private val scope: CoroutineScope, private val backend: UpdateBackend, private val prefs: UpdatePrefs,
+    private val transferNanos: () -> Long = System::nanoTime,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow(UpdateUiState(enabled = backend.canSelfUpdate(),
@@ -126,6 +129,7 @@ internal class UpdateController(
     val state = _state.asStateFlow()
     private var latest: UpdateInfo? = null
     private var stage: UpdateStage = UpdateStage.Offer
+    @Volatile private var activeProgress:ActiveTransferProgress?=null
     private var checkJob: Job? = null
     private var transfer: Job? = null
     private var automaticTransfer = false
@@ -198,7 +202,7 @@ internal class UpdateController(
                 if (_state.value.offer != null && (transfer?.isActive==true || stage==UpdateStage.Installing)) return@let
                 // One deliberate user action opens the same update surface
                 // and begins the authenticated APK transfer. Notes are optional.
-                _state.update { it.copy(notice = null, offer = UpdateOffer(info, stage, canDownload(info), showNotes=false,installerRoute=prefs.installerRoute)) }
+                showOffer(info,notes=false)
                 if (canDownload(info)) transfer(user = true)
             }
             UpdateAction.NoticeShown -> _state.update { it.copy(notice = null) }
@@ -229,7 +233,7 @@ internal class UpdateController(
         launchCheckAttempted = false; lastPrepareAttempt = 0L
         prefs.channel = channel
         prefs.prepared = null; prefs.savedNotes = null; prefs.skippedTag = null
-        latest = null; stage = UpdateStage.Offer
+        latest = null; stage = UpdateStage.Offer; activeProgress=null
         _state.update { it.copy(channel = channel, status = UpdateStatus.IDLE,
             latestTag = null, offer = null, notice = null, ready = false, stableFallback = false,canDownload=false) }
         // A cancelled file write may still be unwinding on I/O. Do not allow any
@@ -393,8 +397,16 @@ internal class UpdateController(
         else -> UpdateStatus.UP_TO_DATE
     }
 
-    private fun showOffer(info:UpdateInfo,notes:Boolean){
-        _state.update { it.copy(notice=null,offer=UpdateOffer(info,stage,canDownload(info),showNotes=notes,installerRoute=prefs.installerRoute)) }
+    /** Main-thread phase, plus the latest progress if a transfer is active.
+     * Opening/refreshing the dialog uses the same short lock as publishing. */
+    private fun withDisplayStage(publish:(UpdateStage)->Unit) {
+        val progress=activeProgress
+        if(stage is UpdateStage.Downloading&&progress!=null)progress.reveal(publish)
+        else publish(stage)
+    }
+
+    private fun showOffer(info:UpdateInfo,notes:Boolean) = withDisplayStage { visible ->
+        _state.update { it.copy(notice=null,offer=UpdateOffer(info,visible,canDownload(info),showNotes=notes,installerRoute=prefs.installerRoute)) }
     }
 
     private fun canDownload(info:UpdateInfo):Boolean = !info.metadataConflict && info.isNewer && info.apk?.let {
@@ -403,10 +415,12 @@ internal class UpdateController(
 
     private fun remember(info: UpdateInfo) {
         latest = info
-        _state.update { it.copy(
-            status = statusFor(info),
-            latestTag = info.latestTag, stableFallback = info.stableFallback,canDownload=canDownload(info),
-            offer = it.offer?.copy(info=info,stage=stage,canInstallInApp=canDownload(info))) }
+        withDisplayStage { visible ->
+            _state.update { it.copy(
+                status = statusFor(info),
+                latestTag = info.latestTag, stableFallback = info.stableFallback,canDownload=canDownload(info),
+                offer = it.offer?.copy(info=info,stage=visible,canInstallInApp=canDownload(info))) }
+        }
     }
     private fun maybePrepare(force: Boolean = false) {
         if (_state.value.status == UpdateStatus.CHECKING || !prefs.autoCheck || !prefs.autoDownload || latest?.isNewer != true || latest?.latestTag == prefs.skippedTag ||
@@ -437,17 +451,24 @@ internal class UpdateController(
                     setStage(UpdateStage.Failed(UpdateProblem.DOWNLOAD_FAILED))
                     return@launch
                 }
-                setStage(UpdateStage.Downloading(0f, total = asset.sizeBytes))
-                val speed = TransferMeter(asset.sizeBytes)
-                fun publish(sample: TransferMeter.Sample) {
-                    // Runs on I/O or the transfer's own timer; snapshots are atomic,
-                    // stale/cancelled callbacks cannot alter a new job.
-                    _state.update { ui -> val old = ui.offer
-                        if (ticket == epoch && old?.stage is UpdateStage.Downloading &&
-                            (sample.received == 0L || sample.received >= old.stage.received))
-                            ui.copy(offer = old.copy(stage = UpdateStage.Downloading(
-                                sample.fraction, sample.received, sample.total, sample.bytesPerSecond,
-                            ))) else ui }
+                val initial=UpdateStage.Downloading(0f,total=asset.sizeBytes)
+                val progress=ActiveTransferProgress(initial)
+                activeProgress=progress
+                setStage(initial)
+                val speed=TransferMeter(asset.sizeBytes,transferNanos)
+                fun publish(sample:TransferMeter.Sample) {
+                    // I/O and idle-timer callbacks can arrive out of order.
+                    // Keep the latest real bytes even when the offer is hidden,
+                    // but never resurrect a cancelled/verified/new transfer.
+                    if(ticket!=epoch||activeProgress!==progress)return
+                    progress.record(sample) { next ->
+                        _state.update { ui ->
+                            if(ticket!=epoch||activeProgress!==progress)return@update ui
+                            val offer=ui.offer?:return@update ui
+                            if(offer.stage !is UpdateStage.Downloading)ui
+                            else ui.copy(offer=offer.copy(stage=next))
+                        }
+                    }
                 }
                 val idleTicker = launch {
                     while (true) {
@@ -494,6 +515,7 @@ internal class UpdateController(
         }
     }
     private fun setStage(value: UpdateStage) {
+        if(value !is UpdateStage.Downloading)activeProgress=null
         stage = value
         _state.update { it.copy(ready = value == UpdateStage.Ready,
             channelSwitchEnabled = value != UpdateStage.Installing,
