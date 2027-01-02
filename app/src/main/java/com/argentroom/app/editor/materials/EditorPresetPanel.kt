@@ -21,6 +21,8 @@ import com.argentroom.engine.AppRenderOutcome
 import com.argentroom.engine.SimResult
 import com.argentroom.engine.SpektraEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -251,6 +253,17 @@ internal fun EditorPresetPanel(
         onApplyPrevious = onApplyPrevious,
         onExportLut = { size, clf ->
             val e = engine ?: return@PresetPanel
+            // A document picker already owns the previous text until its
+            // callback. Never let another bake replace that exact payload.
+            if (bakingLut || pendingLutText != null) return@PresetPanel
+            val request = runCatching {
+                LutExportRequest.capture(state, size, clf) { StockCatalog.displayName(ctx, it) }
+            }.getOrElse {
+                Diag.w("LUT snapshot failed: ${it.javaClass.simpleName}")
+                status = ctx.getString(R.string.editor_msg_lut_bake_failed)
+                scope.launch { scope.showEditorMessage(snackbarHost, status) }
+                return@PresetPanel
+            }
             bakingLut = true; status = ctx.getString(R.string.editor_status_baking_lut, if (clf) "CLF" else ".cube")
             scope.launch {
                 var lutRenderId = 0L
@@ -266,21 +279,15 @@ internal fun EditorPresetPanel(
                             },
                         ) { cancellation ->
                             e.bakeCubeLut(
-                                state.toParams(),
-                                size,
+                                request.params,
+                                request.size,
                                 SpektraEngine.SHAPER_NONE,
                                 cancellation,
                             )
                         }
                         lutRenderId = bake.renderId
-                        if (clf) {
-                            val lut = CubeLut.parse(bake.text) ?: error("baked LUT could not be parsed")
-                            val film = StockCatalog.displayName(ctx, state.filmProfile)
-                            val print = StockCatalog.displayName(ctx, state.printProfile)
-                            ClfWriter.write(lut, title = "$film / $print")
-                        } else {
-                            bake.text
-                        }
+                        val owner = currentCoroutineContext()
+                        request.serialize(bake.text) { owner.ensureActive() }
                     }
                 }
                 bakingLut = false
@@ -291,13 +298,11 @@ internal fun EditorPresetPanel(
                 r.onSuccess { text ->
                     pendingLutText = text
                     SimResult.reportOutcome(lutRenderId, AppRenderOutcome.CONSUMED)
-                    val fileName = lutFileName(
-                        StockCatalog.displayName(ctx, state.filmProfile),
-                        StockCatalog.displayName(ctx, state.printProfile),
-                        size, clf,
-                    )
-                    runCatching { lutExporter.launch(fileName) }
+                    runCatching { lutExporter.launch(request.fileName) }
                         .onFailure {
+                            // No picker took ownership, so the exact next
+                            // export must start fresh instead of remaining busy.
+                            if (pendingLutText === text) pendingLutText = null
                             Diag.w("LUT save dialog failed: ${it.message}")
                             status = ctx.getString(R.string.editor_msg_save_dialog_failed)
                             scope.showEditorMessage(snackbarHost, status)

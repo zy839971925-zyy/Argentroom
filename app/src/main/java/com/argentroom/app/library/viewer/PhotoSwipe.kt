@@ -138,9 +138,10 @@ internal fun rememberNeighbourBitmap(
         // Let the render the user is waiting for go first.
         snapshotFlow { busy() }.first { !it }
         val rendered = PlaceholderLook.render(context, e, t, own, default) ?: return@produceState
-        val active = isActive
-        if (active) value = f to rendered.bitmap
-        PlaceholderLook.report(rendered, published = active, cancelled = !active)
+        PlaceholderLook.publishIfCurrent(rendered, active = { isActive }) { bitmap ->
+            value = f to bitmap
+            true
+        }
     }
     return look?.takeIf { it.first == frame }?.second ?: thumb
 }

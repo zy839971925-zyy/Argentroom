@@ -119,16 +119,28 @@ internal class FolderStripLooks(
 
     fun cached(frame: BrowseFrame, lookKey: Int): Bitmap? = cache.get(Key(frame, lookKey))
 
-    /** Reuse a look only when both the source pixels and the settings still match. */
-    suspend fun render(frame: BrowseFrame, thumbnail: Bitmap, lookKey: Int): Bitmap? = lock.withLock {
-        cached(frame, lookKey)?.let { return@withLock it }
+    /** Reuse a look only when both the source pixels and settings still match.
+     * Publish inside the ownership scope: unknown revisions cannot claim a
+     * cache owner, and a cancelled strip must never get a private late bitmap. */
+    suspend fun render(
+        frame: BrowseFrame,
+        thumbnail: Bitmap,
+        lookKey: Int,
+        publish: (Bitmap) -> Unit,
+    ): Unit = lock.withLock {
+        cached(frame, lookKey)?.let {
+            if (currentCoroutineContext().isActive) publish(it)
+            return@withLock
+        }
         val look = PlaceholderLook.render(
             context, engine, thumbnail, state, default, maxEdge = FOLDER_STRIP_LOOK_EDGE,
-        ) ?: return@withLock null
-        val active = currentCoroutineContext().isActive
-        if (active && frame.revision?.known == true) cache.put(Key(frame, lookKey), look.bitmap)
-        PlaceholderLook.report(look, published = active, cancelled = !active)
-        look.bitmap
+        ) ?: return@withLock
+        val owner = currentCoroutineContext()
+        PlaceholderLook.publishIfCurrent(look, active = { owner.isActive },
+            cache = if (frame.revision?.known == true) {
+                { bitmap -> cache.put(Key(frame, lookKey), bitmap); Unit }
+            } else null,
+            publish = { bitmap -> publish(bitmap); true })
     }
 
     private companion object {
@@ -270,7 +282,7 @@ private fun FolderStripFrame(
         looks?.cached(frame, lookKey)?.let { value = SpLoadedFor(frame, it); return@produceState }
         val t = thumb ?: return@produceState
         if (paused || looks == null) return@produceState
-        looks.render(frame, t, lookKey)?.let { value = SpLoadedFor(frame, it) }
+        looks.render(frame, t, lookKey) { value = SpLoadedFor(frame, it) }
     }
     val shown = (looks?.cached(frame, lookKey) ?: look.valueFor(frame) ?: thumb)?.takeIf { !it.isRecycled }
     val shape = RoundedCornerShape(if (selected) 16.dp else 12.dp)

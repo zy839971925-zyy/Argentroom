@@ -105,10 +105,12 @@ internal fun rememberEditorPhotoBrowse(
             ctx.applicationContext, e, src, state, dispatchers.default,
         ) ?: return@LaunchedEffect
         // Dropped if this effect was restarted meanwhile, or the real render won.
-        val cancelled = !isActive
-        val published = !cancelled && preview == null
-        if (published) openPlaceholder = look.bitmap
-        PlaceholderLook.report(look, published = published, cancelled = cancelled)
+        PlaceholderLook.publishIfCurrent(look, active = { isActive }) { bitmap ->
+            if (preview == null) {
+                openPlaceholder = bitmap
+                true
+            } else false
+        }
     }
     // Sideways swipe on the photo to the next / previous frame of the Library folder it was
     // opened from (PhotoBrowse). The neighbours' grid thumbnails ride in with the swipe;

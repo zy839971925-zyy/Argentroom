@@ -14,11 +14,12 @@ import android.os.Build
 import com.argentroom.engine.AppRenderOutcome
 import com.argentroom.engine.LinearImage
 import com.argentroom.engine.RenderKind
+import com.argentroom.engine.RenderCancellation
 import com.argentroom.engine.SimResult
 import com.argentroom.engine.SpektraEngine
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,14 +41,41 @@ internal object PlaceholderLook {
     fun renderEdge(width: Int, height: Int, maxEdge: Int = RENDER_EDGE_PX): Int =
         min(maxEdge, max(width, height)).coerceAtLeast(1)
 
-    /** A finished look render. The caller reports [renderId]'s outcome once it decides. */
-    class Look(val bitmap: Bitmap, val renderId: Long)
+    /** A fresh output bitmap is private until a real UI/cache owner receives it. */
+    class Look(val bitmap: Bitmap, val renderId: Long) {
+        private val reported = AtomicBoolean(false)
+        internal fun finish(published: Boolean, cancelled: Boolean) {
+            if (!reported.compareAndSet(false, true)) return
+            try {
+                if (!published && !bitmap.isRecycled) bitmap.recycle()
+            } finally {
+                SimResult.reportOutcome(renderId, when {
+                    published -> AppRenderOutcome.CONSUMED
+                    cancelled -> AppRenderOutcome.CANCELLED
+                    else -> AppRenderOutcome.SUPERSEDED
+                })
+            }
+        }
+    }
+
+    /** Native cancellation and dispatcher-return cancellation are different
+     * ownership races. Both have to retire exactly the unpublished output.
+     * This uses the same proven handoff as the active editor and camera. */
+    internal suspend fun produce(
+        worker: CoroutineDispatcher, block: (RenderCancellation) -> Look,
+    ): Look = withOwnedContext(worker, dispose = { look: Look ->
+        look.finish(published = false, cancelled = true)
+    }) {
+        runCancellableNative(onLateResult = { look: Look ->
+            look.finish(published = false, cancelled = true)
+        }, block = block)
+    }
 
     /**
-     * Render [thumbnail] in the look of [state]'s current settings. Returns null on any
-     * failure: the plain thumbnail then simply stays up, as before. The render is small and
-     * runs to completion even if the caller is cancelled, so the caller always gets the
-     * render id back and can report it (see [report]).
+     * Render [thumbnail] in the look of [state]'s current settings. Returns null
+     * on a real optional-look failure; the plain thumbnail stays up. Cancellation
+     * cooperatively stops native work, retires any late result, and propagates.
+     * A successful delivery is still private until the caller reports publication.
      */
     suspend fun render(
         ctx: Context,
@@ -73,50 +101,81 @@ internal object PlaceholderLook {
         val creativeTint = state.creativeWbTint
         val balanceToFilmStock = state.balanceToFilmStock
         val filmProfile = state.filmProfile
-        return withContext(default + NonCancellable) {
-            runCatching {
-                val src = if (
+        return try {
+            produce(default) { cancellation ->
+                val source = if (
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     thumbnail.config == Bitmap.Config.HARDWARE
                 ) {
                     thumbnail.copy(Bitmap.Config.ARGB_8888, false)
-                } else {
-                    thumbnail
-                }
-                val startNs = System.nanoTime()
-                bitmapToLinearProPhoto(src).use { linear ->
-                    applyPreEngineColour(
-                        ctx, linear, creativeTemp, creativeTint, balanceToFilmStock, filmProfile,
-                    )
-                    engine.simulatePreview(linear, params, RenderKind.PREVIEW).use { res ->
-                        val out = runCatching {
-                            simResultToBitmapGraded(res, cctf, saturation, vibrance, gamutCompress, filmicLc = filmicLc)
-                        }.getOrElse {
-                            SimResult.reportOutcome(res.renderId, AppRenderOutcome.FAILED)
-                            throw it
-                        }
-                        Diag.i(
-                            "open placeholder look ${out.width}x${out.height} " +
-                                "ms=${(System.nanoTime() - startNs) / 1_000_000L}",
+                        ?: error("hardware placeholder copy unavailable")
+                } else thumbnail
+                try {
+                    val startNs = System.nanoTime()
+                    bitmapToLinearProPhoto(source, isCancelled = { cancellation.isCancellationRequested }).use { linear ->
+                        if (cancellation.isCancellationRequested) throw CancellationException("Placeholder superseded")
+                        applyPreEngineColour(
+                            ctx, linear, creativeTemp, creativeTint, balanceToFilmStock, filmProfile,
                         )
-                        Look(out, res.renderId)
+                        if (cancellation.isCancellationRequested) throw CancellationException("Placeholder superseded")
+                        engine.simulatePreview(linear, params, RenderKind.PREVIEW, cancellation).use { res ->
+                            try {
+                                val out = simResultToBitmapGraded(res, cctf, saturation, vibrance,
+                                    gamutCompress, cancellation = cancellation, filmicLc = filmicLc)
+                                try {
+                                    Diag.i("open placeholder look ${out.width}x${out.height} " +
+                                        "ms=${(System.nanoTime() - startNs) / 1_000_000L}")
+                                    Look(out, res.renderId)
+                                } catch (failure: Throwable) {
+                                    out.recycle()
+                                    throw failure
+                                }
+                            } catch (failure: Throwable) {
+                                res.reportOutcome(if (cancellation.isCancellationRequested)
+                                    AppRenderOutcome.CANCELLED else AppRenderOutcome.FAILED)
+                                throw failure
+                            }
+                        }
                     }
+                } finally {
+                    // The source thumbnail is borrowed. Only the private
+                    // software copy made here is eligible for disposal.
+                    if (source !== thumbnail && !source.isRecycled) source.recycle()
                 }
-            }.onFailure { Diag.w("open placeholder look failed: ${it.message}") }.getOrNull()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Diag.w("open placeholder look failed: ${failure.message}")
+            null
         }
     }
 
-    /** Report a look render as shown ([published]) or dropped, or cancelled with its caller. */
-    fun report(look: Look, published: Boolean, cancelled: Boolean) {
-        SimResult.reportOutcome(
-            look.renderId,
-            when {
-                published -> AppRenderOutcome.CONSUMED
-                cancelled -> AppRenderOutcome.CANCELLED
-                else -> AppRenderOutcome.SUPERSEDED
-            },
-        )
+    /** Publish a newly produced look only while its request is current. A
+     * successful cache owner counts even if its UI consumer disappears. A
+     * displayed/borrowed bitmap is never reclaimed by this function. */
+    internal fun publishIfCurrent(
+        look: Look,
+        active: () -> Boolean,
+        cache: ((Bitmap) -> Unit)? = null,
+        publish: (Bitmap) -> Boolean,
+    ) {
+        var retained = false
+        try {
+            if (!active()) return
+            if (cache != null) {
+                cache(look.bitmap)
+                retained = true
+            }
+            if (active() && publish(look.bitmap)) retained = true
+        } finally {
+            look.finish(published = retained, cancelled = !active())
+        }
     }
+
+    /** Report ownership: shown/cached values stay valid; unpublished values are released. */
+    fun report(look: Look, published: Boolean, cancelled: Boolean) =
+        look.finish(published, cancelled)
 
     /** The creative WB and film-stock balance matrices, as [decodeSourceRequest] applies them. */
     private fun applyPreEngineColour(
