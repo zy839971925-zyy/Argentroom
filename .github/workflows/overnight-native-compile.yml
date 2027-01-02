@@ -1,0 +1,39 @@
+name: Overnight exact ARM64 native compilation
+on:
+  push:
+    branches: ['qa/overnight-evidence-16451143']
+permissions:
+  contents: read
+jobs:
+  native-compile:
+    if: github.repository == 'zy839971925-zyy/Argentroom'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 16451143dbfcaa45d927a96409721728105a4b5c
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Verify exact product source and toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '16451143dbfcaa45d927a96409721728105a4b5c'
+          sdkmanager --install "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' gradle/wrapper/gradle-wrapper.properties
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Build retained native code with actual Android NDK Clang and check ELF
+        run: |
+          set -euo pipefail
+          ./gradlew --max-workers=2 -Pspk.abis=arm64-v8a :engine:spektra-core:assembleDebug --stacktrace
+          lib="$(find engine/spektra-core -type f -name libspektra.so -print -quit)"
+          test -n "$lib"
+          file "$lib"
+          readelf -h "$lib" | tee -a "$GITHUB_STEP_SUMMARY" | grep -F AArch64
