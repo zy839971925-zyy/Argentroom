@@ -6,7 +6,7 @@ import com.argentroom.app.render.GainMapParams
 import com.argentroom.app.render.GainMapColumnPlan
 import com.argentroom.app.render.gainMapRepeatEvidence
 import com.argentroom.app.render.convertSdrBandWithGainMap
-import com.argentroom.app.render.convertSdrBandWithGainMapPlan
+import com.argentroom.app.render.convertRepeatedGainMapBand
 import com.argentroom.app.render.reconstructHdrChannel
 import com.argentroom.app.render.sampleBilinearGain
 import com.argentroom.app.render.unpackAlphaGain
@@ -219,8 +219,8 @@ class UltraHdrInputTest {
                     for (i in whole.indices) assertEquals(expected[i].toRawBits(),whole[i].toRawBits())
                     val columns=GainMapColumnPlan(width,gw)
                     val repeated=initial.copyOf()
-                    convertSdrBandWithGainMapPlan(pixels,width,height,0,height,gain,gw,gh,mono,p,
-                        srgbLut,srgbToProPhoto,repeated,linear,repeatedColumns=columns)
+                    convertRepeatedGainMapBand(pixels,width,height,0,height,gain,gw,gh,mono,p,
+                        srgbLut,srgbToProPhoto,repeated,linear,columns=columns)
                     for (i in repeated.indices) assertEquals(expected[i].toRawBits(),repeated[i].toRawBits())
                     if (mono) {
                         val stride = gw + 5
@@ -235,7 +235,7 @@ class UltraHdrInputTest {
                         )
                         for (i in compact.indices) assertEquals(expected[i].toRawBits(),compact[i].toRawBits())
                         val repeatedAlpha=initial.copyOf()
-                        convertSdrBandWithGainMapPlan(pixels,width,height,0,height,intArrayOf(),gw,gh,true,p,
+                        convertRepeatedGainMapBand(pixels,width,height,0,height,intArrayOf(),gw,gh,true,p,
                             srgbLut,srgbToProPhoto,repeatedAlpha,linear,AlphaGainPlane(bytes,gw,gh,stride),columns)
                         for(i in repeatedAlpha.indices)assertEquals(expected[i].toRawBits(),repeatedAlpha[i].toRawBits())
                     }
@@ -247,8 +247,8 @@ class UltraHdrInputTest {
                         convertSdrBandWithGainMap(base,width,rows,start,height,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,band,linear)
                         for (i in band.indices) assertEquals(expected[start*width*3+i].toRawBits(),band[i].toRawBits())
                         val repeatedBand=initial.copyOfRange(start*width*3,(start+rows)*width*3)
-                        convertSdrBandWithGainMapPlan(base,width,rows,start,height,gain,gw,gh,mono,p,
-                            srgbLut,srgbToProPhoto,repeatedBand,linear,repeatedColumns=columns)
+                        convertRepeatedGainMapBand(base,width,rows,start,height,gain,gw,gh,mono,p,
+                            srgbLut,srgbToProPhoto,repeatedBand,linear,columns=columns)
                         for(i in repeatedBand.indices)assertEquals(expected[start*width*3+i].toRawBits(),repeatedBand[i].toRawBits())
                         start += rows
                     }
@@ -300,13 +300,13 @@ class UltraHdrInputTest {
             val a=FloatArray(w*h*3)
             val b=FloatArray(a.size)
             convertSdrBandWithGainMap(source,w,h,0,h,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,a)
-            convertSdrBandWithGainMapPlan(source,w,h,0,h,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,b,
-                repeatedColumns=GainMapColumnPlan(w,gw))
+            convertRepeatedGainMapBand(source,w,h,0,h,gain,gw,gh,mono,p,srgbLut,srgbToProPhoto,b,
+                columns=GainMapColumnPlan(w,gw))
             for(i in a.indices)assertEquals(a[i].toRawBits(),b[i].toRawBits())
         }
         try {
-            convertSdrBandWithGainMapPlan(source,w,h,0,h,gain,gw,gh,false,p,srgbLut,srgbToProPhoto,
-                FloatArray(w*h*3),repeatedColumns=GainMapColumnPlan(w-1,gw))
+            convertRepeatedGainMapBand(source,w,h,0,h,gain,gw,gh,false,p,srgbLut,srgbToProPhoto,
+                FloatArray(w*h*3),columns=GainMapColumnPlan(w-1,gw))
             throw AssertionError("Different geometry accepted")
         } catch (_:IllegalArgumentException) {}
     }
