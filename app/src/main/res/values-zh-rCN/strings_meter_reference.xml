@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="meter_reference_loading">正在读取原始场景。当前测光继续生效。</string>
+    <string name="meter_reference_failed">未取得这张照片的原始场景。可以重试，或保留当前测光。</string>
+    <string name="meter_reference_retry">重新生成预览</string>
+</resources>

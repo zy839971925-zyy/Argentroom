@@ -2,6 +2,9 @@
 package com.argentroom.app.render
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * Metadata for the single *already displayed* original. A look change may reuse its
@@ -23,7 +26,7 @@ internal class OriginalPreview private constructor(
 
     // Main-thread stamp only. A grade-only edit can reuse this wrapper. A draft, a
     // failed settle, or a new edit still in its debounce period must not lend old pixels.
-    private var settledRevision = 0L
+    private var settledRevision by mutableLongStateOf(0L)
 
     fun markSettled(revision: Long) { settledRevision = revision }
 

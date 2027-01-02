@@ -17,6 +17,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
@@ -82,6 +87,13 @@ internal fun EditorToolOverlays(
     // A missing/retired reference must not open a ghost tool or sample
     // stale pixels. Give a cancellable modal until the matching settle arrives.
     if(grayWaiting){
+        var retry by remember(session.source.value, toolUi.sampleExposure) { mutableIntStateOf(0) }
+        var timedOut by remember(retry, session.source.value, toolUi.sampleExposure) { mutableStateOf(false) }
+        LaunchedEffect(retry, session.source.value, toolUi.sampleExposure) {
+            delay(METER_REFERENCE_WAIT_MS)
+            timedOut = true
+        }
+        val failed = timedOut || screen.renderErrState.value != null
         val close={
             screen.grayPointGate.invalidate()
             toolVm.onAction(EditorToolAction.CloseSample)
@@ -89,8 +101,16 @@ internal fun EditorToolOverlays(
         AlertDialog(
             onDismissRequest=close,
             title={Text(stringResource(if(toolUi.sampleExposure)R.string.editor_sample_title_exposure else R.string.editor_sample_title_wb))},
-            text={Text(stringResource(if(toolUi.sampleExposure)R.string.meter_wait_reference else R.string.editor_sample_wait_reference))},
-            confirmButton={TextButton(onClick=close){Text(stringResource(R.string.tool_cancel))}},
+            text={Text(stringResource(if(failed) R.string.meter_reference_failed
+                else if(toolUi.sampleExposure) R.string.meter_reference_loading else R.string.editor_sample_wait_reference))},
+            confirmButton={
+                if(failed) TextButton(onClick={
+                    screen.renderErrState.value=null
+                    previewTick++
+                    retry++
+                }){Text(stringResource(R.string.meter_reference_retry))}
+            },
+            dismissButton={TextButton(onClick=close){Text(stringResource(R.string.tool_cancel))}},
         )
     }
 

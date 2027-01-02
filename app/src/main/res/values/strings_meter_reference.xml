@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="meter_reference_loading">Reading the original scene. Your current meter stays active.</string>
+    <string name="meter_reference_failed">Could not read the original scene. Retry, or keep your current meter.</string>
+    <string name="meter_reference_retry">Retry preview</string>
+</resources>

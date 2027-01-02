@@ -26,6 +26,11 @@ internal fun keepShotPrivate(api: Int, writeGranted: Boolean, appOnlyAtShutter: 
 internal fun CameraShotSettings?.requiresRawOriginal(dedicatedRawOnly: Boolean = false): Boolean =
     dedicatedRawOnly || this?.shutterEvidence?.strictRaw == true || this?.rawFraming?.verifyCompanionField == true
 
+/** Requiring a real RAW source is independent of requiring a measured exposure anchor:
+ * a provisional ordinary zoom crop verifies its field of view but may still use center weighting. */
+internal fun CameraShotSettings?.requiresStrictMeter(dedicatedRawOnly: Boolean): Boolean =
+    dedicatedRawOnly || this?.shutterEvidence?.strictRaw == true
+
 internal fun cameraQueuedSourceAllowed(
     useDng: Boolean, settings: CameraShotSettings?, dedicatedRawOnly: Boolean, stagedDng: Boolean,
 ): Boolean = !settings.requiresRawOriginal(dedicatedRawOnly) || useDng && stagedDng

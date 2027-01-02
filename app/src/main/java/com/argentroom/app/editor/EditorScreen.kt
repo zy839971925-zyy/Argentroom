@@ -1172,10 +1172,11 @@ internal fun EditorScreen(
     val liveJpegHdrEvidence by rememberUpdatedState(currentJpegHdrEvidence)
     fun toolShown(c: Category) = c != Category.RAW_CLEANUP || isRawSource
     // Both the wide tools and the session-stable phone workbench must meter the displayed revision.
+    val currentMeterRevision = rememberUpdatedState(previewRevision)
     val chooseEditorMeter = rememberEditorMeterDispatch { method ->
         chooseEditorExposureMeter(
             method, ctx, scope, dispatchers, screen, session, toolVm,
-            engine = { engineState.value }, previewRevision = previewRevision,
+            engine = { engineState.value }, previewRevision = previewRevision, currentRevision = { currentMeterRevision.value },
             onLocked = { ev ->
                 status = ctx.getString(R.string.meter_locked_ev, ev)
                 previewTick++
@@ -1328,9 +1329,9 @@ internal fun EditorScreen(
     val wbReference=screen.beforePreviewState.value.takeIf{sourceRenderAllowed&&toolUi.sampleOpen&&sourceSample}
     val wbAnchor=wbReference?.graySamplingAnchor(sourceUri?.toString(),sourceKind.name,previewRevision)
         ?.takeIf{it.matchesCurrent(session,ctx,toolUi.cropOpen)}
-    val sampleReady = sourceRenderAllowed && toolUi.sampleOpen && cropBmp != null && (
+    val sampleReady = sourceRenderAllowed && toolUi.sampleOpen && (
         (sourceSample&&wbAnchor!=null) ||
-            (!sourceSample&&sampleMask != null && !sampleMask.hasSemantic &&
+            (!sourceSample&&cropBmp != null&&sampleMask != null && !sampleMask.hasSemantic &&
                 (if (toolUi.sampleLuminance) sampleMask.luminanceRange != null else sampleMask.colorRange != null))
         )
     val grayWaiting=sourceRenderAllowed&&toolUi.sampleOpen&&sourceSample&&!sampleReady

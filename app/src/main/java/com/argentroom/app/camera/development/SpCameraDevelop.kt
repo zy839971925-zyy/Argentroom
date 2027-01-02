@@ -919,7 +919,7 @@ internal object SpCameraDevelop {
                                     null
                                 }
                                 developJob?.ensureActive()
-                                p.meterFallback=!applyCameraMeasuredMeter(state,"adaptive_matrix",anchor,shotSettings.requiresRawOriginal(p.dedicatedRawOnly))
+                                p.meterFallback=!applyCameraMeasuredMeter(state,"adaptive_matrix",anchor,shotSettings.requiresStrictMeter(p.dedicatedRawOnly))
                             }
                             SpCameraMetering.SPOT_POINT->{
                                 val anchor=try {
@@ -936,7 +936,7 @@ internal object SpCameraDevelop {
                                     null
                                 }
                                 developJob?.ensureActive()
-                                p.meterFallback=!applyCameraMeasuredMeter(state,"spot_point",anchor,shotSettings.requiresRawOriginal(p.dedicatedRawOnly))
+                                p.meterFallback=!applyCameraMeasuredMeter(state,"spot_point",anchor,shotSettings.requiresStrictMeter(p.dedicatedRawOnly))
                             }
                             else->Unit
                         }
