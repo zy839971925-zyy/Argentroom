@@ -117,6 +117,84 @@ int main(int argc, char** argv) {
     if (spk_simulate(eng, &img, &p, &edge) != SPK_OK) return 1;
     check(spk::stage_timing_snapshot().edge.canvas == 0, "work resets between exports");
     spk_image_free(&edge);
+    // Camera receipt reads the exact applied meter from the successful
+    // export, without a second scene scan or a guessed EV. Exercise each
+    // preprocessing route through the same outer scope used by JNI.
+    p.grain_active = p.glare_active = p.print_glare_active = 0;
+    p.halation_active = p.dir_couplers_active = 0;
+    p.lens_blur_um = p.scanner_lens_blur = 0;
+    p.scanner_unsharp[0] = p.scanner_unsharp[1] = 0;
+    p.auto_exposure = 1;
+    p.auto_exposure_method = "protect_shadows";
+    p.crop = 0;
+    p.upscale_factor = 1.0f;
+    p.disable_buffer_memos = 1;
+    uint64_t prior_id = 0;
+    auto export_meter = [&](const spk_image& frame, const spk_params& settings, const char* name) {
+        double expected = 0.0;
+        if (settings.auto_exposure)
+            check(spk_meter_exposure_ev(eng, &frame, &settings, &expected) == SPK_OK,
+                  "reference meter succeeded");
+        spk_image out{};
+        uint64_t id;
+        spk_status status;
+        {
+            spk::ScopedRenderTiming render(spk::RTK_EXPORT);
+            id = render.render_id();
+            status = render.finish(spk_simulate(eng, &frame, &settings, &out));
+        }
+        double observed = 0.0;
+        const bool valid = spk::export_film_meter_ev(id, &observed);
+        check(status == SPK_OK && (settings.auto_exposure ?
+              valid && std::fabs(observed - expected) < 1e-12 : !valid), name);
+        check(!spk::export_film_meter_ev(prior_id, &observed),
+              "previous render ID is not reusable");
+        prior_id = id;
+        spk_image_free(&out);
+    };
+    export_meter(img, p, "whole-frame exact export records consumed EV");
+    p.crop = 1;
+    p.crop_center[0] = p.crop_center[1] = 0.5f;
+    p.crop_size[0] = p.crop_size[1] = 0.5f;
+    export_meter(img, p, "crop-only exact export records original pre-crop EV");
+    p.upscale_factor = 1.2f;
+    export_meter(img, p, "materialized crop and rescale record original pre-crop EV");
+    p.crop = 0;
+    p.upscale_factor = 1.0f;
+    p.auto_exposure_method = "adaptive_matrix";
+    p.auto_exposure_locked = 1;
+    p.auto_exposure_lock_ev = -1.75f;
+    export_meter(img, p, "locked matrix export preserves exact selected EV");
+    p.auto_exposure_method = "spot_point";
+    export_meter(img, p, "locked point export preserves exact selected EV");
+    p.auto_exposure_locked = 0;
+    p.auto_exposure_method = "center_weighted";
+    std::vector<float> band_input(192u * 128u * 3u);
+    for (size_t i = 0; i < band_input.size(); ++i)
+        band_input[i] = 0.01f + 0.7f * ((i * 11u) % 761u) / 760.0f;
+    spk_image band_image{band_input.data(), 192, 128, SPK_CS_PROPHOTO};
+    const auto before_bands = spk_band_render_bands();
+    spk_set_band_render_limits(1, 192 * 40);
+    export_meter(band_image, p, "banded export records whole uncropped EV once");
+    spk_set_band_render_limits(0, 0);
+    check(spk_band_render_bands() > before_bands, "banded route really executed");
+    p.auto_exposure = 0;
+    export_meter(img, p, "meter OFF never reports prior export EV");
+    // Neither an unfinished/failed render nor an unrelated preview may
+    // give a subsequent camera receipt the old or a fabricated value.
+    {
+        spk::ScopedRenderTiming abandoned(spk::RTK_EXPORT);
+        prior_id = abandoned.render_id();
+        spk::note_applied_film_meter(4.0);
+        abandoned.finish(SPK_ERR_CANCELLED);
+    }
+    double stale=0.0;
+    check(!spk::export_film_meter_ev(prior_id, &stale), "failed export is not publishable evidence");
+    p.auto_exposure = 1;
+    spk_image preview{};
+    check(spk_simulate_preview(eng, &img, &p, &preview) == SPK_OK &&
+          !spk::export_film_meter_ev(spk::stage_timing_render_id(), &stale), "preview is not exact export evidence");
+    spk_image_free(&preview);
     spk_engine_destroy(eng);
 
     std::printf(g_fail ? "test_stage_timings: FAIL\n" : "test_stage_timings: ALL OK\n");

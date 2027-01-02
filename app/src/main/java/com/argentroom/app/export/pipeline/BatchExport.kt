@@ -548,18 +548,19 @@ private suspend fun exportBatchPhoto(
                 late.close()
             },
         ) { cancellation ->
-            if(params.camera.autoExposure) source.onCaptureFilmMeter?.let { report ->
-                try {
-                    // The native meter is the render's own pre-crop operation. A locked
-                    // matrix/point already has the exact EV; do not recompute it.
-                    val ev = if(params.camera.autoExposureLocked) params.camera.autoExposureLockEv.toDouble()
-                        else engine.meterExposureEv(image, params, cancellation)
-                    if(ev.isFinite()) report(ev)
-                } catch(cancel:CancellationException) { throw cancel }
-                  catch(_:Exception) { /* telemetry unavailable; preserve the real print */ }
-                  catch(_:OutOfMemoryError) { /* optional measurement must not veto capture */ }
-            }
             engine.simulate(image, params, RenderKind.EXPORT, cancellation).also { result ->
+                if(params.camera.autoExposure) source.onCaptureFilmMeter?.let { report ->
+                    try {
+                        // Read the exact, successfully applied meter on this native
+                        // worker before yielding. No extra RAW pass; no guessed EV.
+                        engine.exportFilmMeterEv(result.renderId)?.let(report)
+                    } catch(cancel:CancellationException) {
+                        result.reportOutcome(AppRenderOutcome.CANCELLED)
+                        result.close()
+                        throw cancel
+                    } catch(_:Exception) { /* optional receipt; keep the real print */ }
+                      catch(_:OutOfMemoryError) { /* optional receipt; keep the real print */ }
+                }
                 // The camera print follows this batch route, not EditorExportAction.
                 // Read the render-local snapshot before this native worker is released.
                 runCatching {

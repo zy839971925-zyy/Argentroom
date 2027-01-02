@@ -1563,6 +1563,7 @@ void preprocess_geometry(const spk_image* in, const spk_params* p,
                 in->data, w, h, spk::AeColorSpace::kProPhotoRGB,
                 /*apply_cctf_decoding=*/p->input_cctf_decoding != 0, method,
                 known);
+            spk::note_applied_film_meter(ev);
             out->gain = std::pow(2.0, ev);
         }
         *width = w;
@@ -1583,6 +1584,7 @@ void preprocess_geometry(const spk_image* in, const spk_params* p,
             const double ev = meter_is_locked(p) ? double(p->auto_exposure_lock_ev) :
                 spk::measure_auto_exposure_ev_f32(in->data, w, h, spk::AeColorSpace::kProPhotoRGB,
                     /*apply_cctf_decoding=*/p->input_cctf_decoding != 0, method, known);
+            spk::note_applied_film_meter(ev);
             gain = std::pow(2.0, ev);
         }
         spk::crop_promote_f32(in->data, w, h, cr.crop_center, cr.crop_size, apply_gain, gain,
@@ -1605,15 +1607,17 @@ void preprocess_geometry(const spk_image* in, const spk_params* p,
     // Auto-exposure (pipeline._preprocess -> FilmingStage.auto_exposure). Runs on
     // the original geometry, BEFORE crop_and_rescale. No-op when off.
     if (p->auto_exposure != 0 && meter_is_locked(p)) {
+        spk::note_applied_film_meter(p->auto_exposure_lock_ev);
         const double gain=std::pow(2.0,double(p->auto_exposure_lock_ev));
         spk::parallel_for(0,static_cast<int>(src.size()),[&](int lo,int hi){
             for(int i=lo;i<hi;++i)src[i]*=gain;
         });
     } else if (p->auto_exposure != 0) {
-        spk::apply_auto_exposure(src.data(), w, h,
+        const double applied_ev = spk::apply_auto_exposure(src.data(), w, h,
                                  spk::AeColorSpace::kProPhotoRGB,
                                  /*apply_cctf_decoding=*/p->input_cctf_decoding != 0,
                                  method, known);
+        spk::note_applied_film_meter(applied_ev);
     }
 
     if (geometry_noop) {
@@ -4700,7 +4704,10 @@ BandPlan plan_band_render(spk_engine* eng, const spk_image* in, const spk_params
 // direct form meters it.
 double band_auto_exposure_gain(const spk_image* in, const spk_params* p) {
     if (p->auto_exposure == 0) return 1.0;
-    if (meter_is_locked(p)) return std::pow(2.0,double(p->auto_exposure_lock_ev));
+    if (meter_is_locked(p)) {
+        spk::note_applied_film_meter(p->auto_exposure_lock_ev);
+        return std::pow(2.0,double(p->auto_exposure_lock_ev));
+    }
     spk::AeMethod method = spk::AeMethod::kCenterWeighted;
     bool known = true;
     if (p->auto_exposure_method != nullptr) {
@@ -4709,6 +4716,7 @@ double band_auto_exposure_gain(const spk_image* in, const spk_params* p) {
     const double ev = spk::measure_auto_exposure_ev_f32(
         in->data, in->width, in->height, spk::AeColorSpace::kProPhotoRGB,
         /*apply_cctf_decoding=*/p->input_cctf_decoding != 0, method, known);
+    spk::note_applied_film_meter(ev);
     return std::pow(2.0, ev);
 }
 

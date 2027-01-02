@@ -640,7 +640,11 @@ void silverphase_meter_y(const T* in, int w, int h, const double yr[3], bool dec
         return acc;
     };
     y_out->assign(static_cast<size_t>(ow) * static_cast<size_t>(oh), 0.0);
-    parallel_for(0, oh, [&](int lo, int hi) {
+    // The row count (<=1600) is below parallel_for's default 8192-item
+    // threshold, but every row performs four complete FIR evaluations per
+    // output pixel. Schedule by that real workload, not the number of rows.
+    // Each pixel keeps the exact same evaluation and summation order.
+    parallel_for_weighted(0, oh, 4LL * ow * (2 * ry + 1) * (2 * rx + 1), [&](int lo, int hi) {
         for (int oy = lo; oy < hi; ++oy) {
             int ya, yb;
             double ty;

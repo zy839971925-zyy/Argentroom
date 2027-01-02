@@ -630,6 +630,11 @@ class SpektraEngine private constructor(
     /** Read immediately after simulate(), on the same thread. No image or metadata. */
     fun exportStageSummary(renderId: Long): String? = nativeExportStageSummary(renderId)
 
+    /** The actual pre-crop scene EV used by a completed export. Read immediately
+     * after simulate() on the same thread; no re-metering, no diagnostic log. */
+    fun exportFilmMeterEv(renderId: Long): Double? =
+        nativeExportFilmMeterEv(renderId).takeIf { it.isFinite() }
+
     /** Downscaled fast path to [SettingsParams.previewMaxSize] for interactive tuning. */
     fun simulatePreview(
         image: LinearImage,
@@ -731,6 +736,7 @@ class SpektraEngine private constructor(
     private external fun nativeListProfiles(handle: Long): String
     private external fun nativeTcLutCacheStatsJson(handle: Long): String
     private external fun nativeExportStageSummary(renderId: Long): String?
+    private external fun nativeExportFilmMeterEv(renderId: Long): Double
     private external fun nativeSimulate(
         handle: Long, inBuf: ByteBuffer, w: Int, h: Int, inCs: String,
         params: SpektraParams, preview: Boolean, renderKind: Int,

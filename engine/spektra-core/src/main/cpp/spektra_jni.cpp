@@ -1314,6 +1314,14 @@ JNI(jstring, nativeExportStageSummary)(JNIEnv* env, jobject /*thiz*/, jlong rend
     return spk_stage_timings(buf, sizeof(buf)) > 0 ? env->NewStringUTF(buf) : nullptr;
 }
 
+// Same-thread, render-id-bound result; NaN means no applicable exact meter.
+// Unlike the diagnostics formatter, this private numeric read never logs EV.
+JNI(jdouble, nativeExportFilmMeterEv)(JNIEnv*, jobject, jlong render_id) {
+    double ev;
+    return render_id > 0 && spk::export_film_meter_ev(uint64_t(render_id), &ev)
+        ? ev : std::numeric_limits<double>::quiet_NaN();
+}
+
 /*
  * nativeSimulate(handle, inBuf, w, h, inCs, paramsObj, preview, renderKind,
  *                cancellation)

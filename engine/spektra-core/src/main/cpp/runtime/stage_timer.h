@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -251,6 +252,11 @@ struct StageTimingSnapshot {
     RenderTimingOutcome outcome = RTO_NONE;
     int status_code = 0;
     double wall_ms = 0.0;
+    // Export-only, ephemeral exact value consumed by this successful render.
+    // Not included in timing text/JSON or global diagnostics. The optional
+    // capture receipt can observe it without running the meter twice.
+    bool has_film_meter_ev = false;
+    double film_meter_ev = 0.0;
     unsigned long long fft_fallbacks = 0;
     // Which FFT the diffusion convolution actually got (#148). The transform
     // size swings this stage by 5x on a 12 MP frame, and reserve_fft_scratch
@@ -427,6 +433,24 @@ inline void note_gpu_film_route(const char* stage, bool engaged, const char* rea
         r.first_refused = stage;
         r.reason = reason && *reason ? reason : "unknown";
     }
+}
+
+// One read of the exact EV actually used by geometry. Do not collect it for
+// previews, taps, synthetic LUT probes or suppressed internal work. Banded
+// geometry records once before slicing the source, not once per band.
+inline void note_applied_film_meter(double ev) {
+    auto& st = stage_timing_state();
+    if (st.depth <= 0 || st.stage_suppression_depth || st.current.kind != RTK_EXPORT)
+        return;
+    st.current.has_film_meter_ev = std::isfinite(ev);
+    st.current.film_meter_ev = ev;
+}
+inline bool export_film_meter_ev(uint64_t id, double* ev) {
+    const auto& s = stage_timing_snapshot();
+    if (!ev || !id || s.render_id != id || s.kind != RTK_EXPORT ||
+        s.outcome != RTO_OK || !s.has_film_meter_ev) return false;
+    *ev = s.film_meter_ev;
+    return true;
 }
 
 // One diffusion convolution's transform choice. `unclamped_n` is what the
