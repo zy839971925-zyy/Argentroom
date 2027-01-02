@@ -239,17 +239,23 @@ internal fun displayRegionBitmap(img: LinearImage, box: CropBox, checkpoint: () 
 /** A bounded, genuine source proof. Average each exact source ROI cell in
  * linear light before viewing sRGB; no full-resolution crop or RGB copy.
  * The output never enlarges the original. */
-internal fun sampledDisplayRegionBitmap(src: LinearImage, box: CropBox, maxEdge: Int): Bitmap {
+internal fun sampledDisplayRegionBitmap(src: LinearImage, box: CropBox, maxEdge: Int,
+    checkpoint: () -> Unit = {},
+): Bitmap {
     require(maxEdge in 1..1600 && box.width > 0 && box.height > 0 &&
         box.x0 >= 0 && box.y0 >= 0 && box.width <= src.width - box.x0 &&
         box.height <= src.height - box.y0)
+    checkpoint()
     val (w,h) = cameraProofDimensions(box.width, box.height, maxEdge)
-    if (w == box.width && h == box.height) return displayRegionBitmap(src, box)
+    if (w == box.width && h == box.height) return displayRegionBitmap(src, box, checkpoint)
     val pixels = IntArray(w*h)
     src.acquireDataLease().use { lease ->
         val f = checkedRgbFloatWindow(lease.data, src.width, src.height, "sampled proof")
         val m = PROPHOTO_TO_SRGB
+        // Each cell retains its exact previous boundaries and numerical
+        // accumulation order. Only the optional operation's lifetime changes.
         for (y in 0 until h) {
+            checkpoint()
             val y0 = box.y0 + (y.toLong()*box.height/h).toInt()
             val y1 = box.y0 + ((y+1L)*box.height/h).toInt()
             for (x in 0 until w) {
@@ -271,6 +277,7 @@ internal fun sampledDisplayRegionBitmap(src: LinearImage, box: CropBox, maxEdge:
             }
         }
     }
+    checkpoint()
     return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
 }
 internal fun cameraProofDimensions(w: Int,h: Int,maxEdge: Int): Pair<Int,Int> {

@@ -11,7 +11,7 @@
 | 改变显影明暗 | 在取景器上下滑，或用读屏操作调整胶片 EV | 这不会改变相机快门或 ISO。点胶片 EV 单独复位。 |
 | 保持构图 | 轻点测光；长按保留测光点，再轻点解除 | 对焦失败会提示换点。保留测光点不代表锁住曝光和白平衡。 |
 | 稳住手机 | 切换即时、3 秒或 10 秒；按快门或松开音量键 | 再按快门、倒计时提示或返回键取消；切到后台也取消。 |
-| 看原片 | 等到显影结束，点左侧缩略图 | 编辑器打开原始影像，沿用成功保存的配方。原片和相册里的显影成片不是同一份。 |
+| 看原片 | 点左侧缩略图；若原片及配方还未安全入库，可等候或再次点击取消 | 编辑器打开原始影像，沿用成功保存的配方。原片和相册里的显影成片不是同一份。 |
 
 拍下时的暗色双帘只表示相机已经开始拍摄。第二个动作是一格带齿孔的
 小照片滑向缩略图：它来自刚拍下的 JPEG，**不是**在屏幕上截的图，
@@ -71,8 +71,8 @@ is implied.
 - A tap, the hardware camera/volume key release and a self-timer use the
   same readiness check: foreground, working stream, open camera, no
   outstanding exposure/zoom change, no current write and fewer than eight
-  pending shots visible on the roll. This is **not** continuous high-speed
-  burst mode. Take another shot as soon as the first is handed off; there
+  pending shots, including unfinished journals recovered from an earlier
+  process. This is **not** continuous high-speed burst mode. Take another shot as soon as the first is handed off; there
   is no deliberate wait for a transition to finish.
 - Portrait and landscape use the same finder and capture callback. The
   timer is cancelled on pause, loss of readiness or Back. Accessibility
@@ -131,8 +131,16 @@ both layout anchors. This is a start deadline, not a cutoff partway through the
 680 ms movement. A new shot or opening the film tray or review takes priority.
 Neither a late thumbnail nor closing a tray can replay a retired movement.
 
-Only the latest contact holds a small image (384-pixel long edge, no viewfinder
-readback); an older completion cannot replace it. Drawing the contact never
+Only the latest contact holds live image references (384-pixel thumbnail and,
+when available, a proof up to 1440 pixels; no viewfinder readback). Older
+unfinished journals remain counted, even after recovery of a backlog larger
+than the recent-shot history; up to 24 completed receipt entries are kept.
+A new shutter or a more authoritative RAW proof can reject a still-running
+optional JPEG proof. An allocation that was never published is released
+immediately, but a bitmap a view or archive reader may be using is not
+recycled. An obsolete optional RAW proof stops at the next sample row.
+None of these events cancels the actual queued development or changes its
+source, crop, color, or gallery publication. Drawing the contact never
 captures touch events. A job that has already been handed off may finish after
 leaving the camera. Closing the finder does not claim success for a pending
 capture. The app cannot promise survival of a process kill before journalling.
@@ -197,13 +205,15 @@ The status stays with the photo: queued, developing, ready (even when the
 print preview is missing), not developed, or kept in the app. If a private
 capture fell back to another file or saving the recipe failed, review the
 recipe before exporting. **Edit original** opens the retained JPEG or DNG,
-never the developed print, and is unavailable while the job is pending.
-The action checks the latest shot ID and original URI again at the tap.
+never the developed print. It may open as soon as the original and recipe
+are durable, even before the separate gallery write is finished. A tap can
+wait for that handoff; another tap cancels. The action checks the latest
+shot ID and original URI again before opening.
 An original that could not be retained still uses temporary-file recovery
 via the finder thumbnail. Reviewing a frame does not dismiss a failure
 notice for a different exposure.
 
-轻点相机左下角最近一张，打开系统原生相册/图片查看器；没有适用查看器时在应用内只读回看。长按才进入原片对照或明确的「编辑原片」入口。显影缩略图缺失不代表显影失败；回到相机时根据实际镜头能力恢复倍率和曝光。编辑以真实保留的 DNG 或 JPEG 为起点，不对已显影的照片再套一次胶片。
+轻点相机左下角最近一张，直接编辑已保留的原片；若尚未安全入库，可等候，重复轻点可取消等待。长按进入原片与成片对照，系统相册中的成片仍是独立文件。显影缩略图缺失不代表显影失败；回到相机时根据实际镜头能力恢复倍率和曝光。编辑以真实保留的 DNG 或 JPEG 为起点，不对已显影的照片再套一次胶片。
 
 The light table is optional, never an automatic interruption. Reduced
 motion removes its lift and crossfade. Test fixtures validate the Compose
@@ -246,7 +256,7 @@ separate from the finder's square **1:1** crop.
 
 ## 从成片回到底片
 
-- 想调胶片、曝光、印片或方画幅，长按相机缩略图或从图库打开「原片库」。编辑对象是保留的 DNG 或相机 JPEG，配方单独保存在本机。修改、撤销、重做都以原片为起点，不改写原片。
+- 想调胶片、曝光、印片或方画幅，轻点相机缩略图或从图库打开「原片库」；长按相机缩略图用于对照。编辑对象是保留的 DNG 或相机 JPEG，配方单独保存在本机。修改、撤销、重做都以原片为起点，不改写原片。
 - 原片库支持按 RAW/JPEG 筛选、显示存储占用及复制原始文件并核验 SHA-256。原片不自动删除；卸载或清除应用数据会移除私有原片。复制原片仅复制源文件，不含完整配方或成片关系。
 - 从图库、系统选图或分享打开一张本机可核实的显影成片，先看到成片预览。选「编辑原片」会打开对应原片和**当前**配方。如果后来调过参数，不会悄悄覆盖成拍摄时的值。只有明确选「将成片作为新图再处理」，成片才会作为新输入。
 - 原片缺失、配方明确被清除或同一成片对应多张原片或多份不明确配方时，不猜测。只在已核实原片和对应版本配方仍存在且未明确重置时恢复。仍可查看成片，也可明确选择重新处理；仅查看或返回不会对它二次显影。

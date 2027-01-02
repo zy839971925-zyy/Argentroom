@@ -257,7 +257,6 @@ internal object SpCameraDevelop {
     /** Exposure-compensation range the viewfinder drag allows (MobileCameraRecipe). */
     const val EV_MIN = -4f
     const val EV_MAX = 4f
-    private const val MAX_KEPT = 24
     private const val THUMB_EDGE = 384
 
     private class Pending(
@@ -336,24 +335,26 @@ internal object SpCameraDevelop {
             val job = scope.launch(contactLane) {
                 if (mutable.value.lastOrNull()?.id != id) return@launch
                 val bitmap = cameraContactFrame(sidecar) ?: return@launch
-                val shot = mutable.value.lastOrNull()
-                if (shot?.id == id && shot.phase != SpShotPhase.RETAIN_FAILED) {
-                    val image = bitmap.asImageBitmap()
-                    setShot(id) { it.copy(latent = image) }
+                val accepted = publishLatestCameraBitmap(mutable, id, bitmap) { shot, image ->
+                    shot.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.copy(latent = image)
+                }
+                if (accepted) {
                     val memory = android.app.ActivityManager.MemoryInfo()
                     val manager = app.getSystemService(android.app.ActivityManager::class.java)
                     manager?.getMemoryInfo(memory)
                     if (manager != null && !memory.lowMemory &&
                         memory.availMem - memory.threshold >= 128L * 1024 * 1024 &&
-                        mutable.value.lastOrNull()?.id == id) {
+                        mutable.value.lastOrNull()?.let { it.id == id && !it.captureProofIsRaw &&
+                            it.phase != SpShotPhase.RETAIN_FAILED } == true) {
                         val proof = cameraContactFrame(sidecar, edge = 1440)
                         if (proof != null) {
-                            if (mutable.value.lastOrNull()?.id == id)
-                                setShot(id) { if (it.captureProofIsRaw) it else it.copy(captureProof = proof.asImageBitmap()) }
-                            else proof.recycle()
+                            publishLatestCameraBitmap(mutable, id, proof) { shot, image ->
+                                shot.takeUnless { it.captureProofIsRaw || it.phase == SpShotPhase.RETAIN_FAILED }
+                                    ?.copy(captureProof = image)
+                            }
                         }
                     }
-                } else bitmap.recycle()
+                }
             }
             // Covers completion, cancellation before starting, and stale jobs.
             job.invokeOnCompletion { runCatching { sidecar.close() } }
@@ -543,15 +544,9 @@ internal object SpCameraDevelop {
             dedicatedRawOnly = dedicatedRawOnly,
             rawUnavailable = rawUnavailable,
         )
-        // Only the most recent shot is displayed. Keep prior results and
-        // URIs for status / navigation without a roll of duplicate bitmaps.
-        mutable.update { list ->
-            val earlier = list.takeLast(MAX_KEPT - 1).map {
-                if (it.latent == null && it.developed == null && it.captureProof == null) it
-                else it.copy(latent = null, developed = null, captureProof = null)
-            }
-            earlier + shot
-        }
+        // Keep every active journal even if a previous process left more
+        // than a normal burst; finished history remains compact.
+        mutable.update { list -> compactCameraRoll(list + shot) }
         return id
     }
 
@@ -580,13 +575,9 @@ internal object SpCameraDevelop {
     }
 
     private fun setShot(id: Long, change: (SpCameraShot) -> SpCameraShot) {
-        mutable.update { list ->
-            list.map { shot ->
-                if (shot.id != id) shot
-                else if (list.lastOrNull()?.id == id) change(shot)
-                else change(shot).copy(latent = null, developed = null, captureProof = null)
-            }
-        }
+        mutable.update { list -> compactCameraRoll(list.map { shot ->
+            if (shot.id != id) shot else change(shot)
+        }) }
     }
 
     private suspend fun developOne(p: Pending) {
@@ -987,17 +978,21 @@ internal object SpCameraDevelop {
                                 memory.availMem-memory.threshold >= 128L*1024*1024) {
                                 val extent = framing.extent(image.width.toFloat()/image.height,p.recipe.square)
                                 val box = engineCropBox(image.width,image.height,.5f to .5f,extent)
-                                val bitmap = sampledDisplayRegionBitmap(image,box,1440)
-                                if (mutable.value.lastOrNull()?.id == p.id) {
-                                    bitmap.prepareToDraw()
-                                    val proof = bitmap.asImageBitmap()
-                                    setShot(p.id) { it.copy(
-                                        latent = if (p.dedicatedRawOnly) proof else it.latent ?: proof,
+                                // A large RAW may need millions of source reads.
+                                // Leave its development untouched, but stop this
+                                // obsolete optional proof at the next row.
+                                val bitmap = sampledDisplayRegionBitmap(image,box,1440) {
+                                    if (mutable.value.lastOrNull()?.id != p.id) throw ObsoleteCameraProof()
+                                }
+                                bitmap.prepareToDraw()
+                                publishLatestCameraBitmap(mutable,p.id,bitmap) { shot, proof ->
+                                    shot.takeUnless { it.phase == SpShotPhase.RETAIN_FAILED }?.copy(
+                                        latent = if (p.dedicatedRawOnly) proof else shot.latent ?: proof,
                                         captureProof = proof, captureProofIsRaw = true,
-                                    ) }
-                                } else bitmap.recycle()
+                                    )
+                                }
                             }
-                        }.onFailure { Diag.w("RAW original proof skipped: ${it.javaClass.simpleName}") }
+                        }.onFailure { if (it !is ObsoleteCameraProof) Diag.w("RAW original proof skipped: ${it.javaClass.simpleName}") }
                     }
                     // Same-shutter JPEG describes only the zoom crop. The OnePlus
                     // full-frame meter comparison is not a valid comparison at 2×.

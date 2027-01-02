@@ -53,10 +53,15 @@ internal class DirectoryTarget(val id: Long, val group: String, val label: Strin
         if (query.isEmpty()) return if (group == label) 0 else null
         if (!words.all { word -> searchLabel.contains(word) ||
                 searchTerms.any { it.contains(word) } || searchGroup.contains(word) }) return null
+        // A section qualifier is context, not the user's target control.
+        // In "诊断 GPU", the GPU title under Diagnostics outranks a
+        // generic error-log row that only lists GPU as a search alias.
+        val qualified = words.filterNot { searchGroup.contains(it) }
         return when {
             searchLabel == query -> 0
             searchLabel.startsWith(query) -> 1
-            words.all { searchLabel.contains(it) } -> 2
+            words.all { searchLabel.contains(it) } ||
+                qualified.isNotEmpty() && qualified.all { searchLabel.contains(it) } -> 2
             words.all { searchLabel.contains(it) || searchTerms.any { term -> term.contains(it) } } -> 3
             else -> 4
         }

@@ -168,6 +168,9 @@ internal fun LatestShot(
         contentAlignment = Alignment.Center,
     ) {
         val image = shot?.developed ?: shot?.latent
+        // At larger type the count is itself the placeholder's useful
+        // information. Do not stack a redundant glyph underneath it.
+        val countCoversPlaceholder = waiting > 1 && LocalDensity.current.fontScale >= 1.5f
         Crossfade(targetState = image, animationSpec = tween(if (reduceMotion) 0 else 420, easing = com.argentroom.app.silverphase.SpMotion.EaseOut), label = "latestShot") { img ->
             Box(
                 Modifier
@@ -186,7 +189,7 @@ internal fun LatestShot(
                             alpha = if (shot?.phase?.inProgress == true) 0.55f else 1f
                         },
                     )
-                } else {
+                } else if (!countCoversPlaceholder) {
                     // Do not reveal an earlier photograph unprompted on a fresh launch.
                     SpGlyphIcon(
                         if (archive) SpGlyph.FILM_STACK else SpGlyph.PHOTO,
@@ -229,7 +232,8 @@ internal fun LatestShot(
                     BasicText(
                         if (waiting > 99) "99+" else waiting.toString(),
                         style = SpDesign.badge.copy(
-                            color = SpStyle.ink, textAlign = TextAlign.Center,
+                            color = SpStyle.ink, textAlign = TextAlign.Left,
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = true),
                         ), maxLines = 1,
                     )
