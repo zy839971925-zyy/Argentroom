@@ -128,8 +128,10 @@ internal fun rememberCutoutBand(): CutoutBand {
     // themselves come from the platform insets.
     val cutoutTop = WindowInsets.displayCutout.getTop(density)
     val cutoutLeft = WindowInsets.displayCutout.getLeft(density, LayoutDirection.Ltr)
+    val cutoutRight = WindowInsets.displayCutout.getRight(density, LayoutDirection.Ltr)
+    val cutoutBottom = WindowInsets.displayCutout.getBottom(density)
     val statusTop = WindowInsets.statusBars.getTop(density)
-    val rects = remember(view, cutoutTop, cutoutLeft, statusTop) {
+    val rects = remember(view, cutoutTop, cutoutLeft, cutoutRight, cutoutBottom, statusTop) {
         ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects.orEmpty()
             .filter { it.width() > 0 && it.height() > 0 }
     }
@@ -189,7 +191,11 @@ internal fun placeBesideCutout(
     var x = 0
     val startX = IntArray(startWidths.size)
     startWidths.forEachIndexed { i, w ->
-        holes.firstOrNull { (l, r) -> x < r && x + w > l }?.let { x = it.second }
+        // One jump is insufficient when two cutouts are closer than this
+        // control's width (or when their protected margins overlap).
+        while (blocked(x, x + w)) {
+            x = holes.first { (l, r) -> x < r && x + w > l }.second
+        }
         startX[i] = x
         x += w
     }
