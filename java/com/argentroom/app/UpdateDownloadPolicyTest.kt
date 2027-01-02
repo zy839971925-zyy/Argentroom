@@ -81,7 +81,7 @@ class UpdateDownloadPolicyTest {
                     override fun disconnect(){}
                     override fun usingProxy()=false
                     override fun getResponseCode()=if(uri.host=="release-assets.githubusercontent.com")200 else 302
-                    override fun getHeaderField(name:String?)=signed
+                    override fun getHeaderField(name:String?)=if(name == "Location") signed else null
                     override fun getContentLengthLong()=10L
                     override fun getInputStream():InputStream=ByteArrayInputStream(ByteArray(10){it.toByte()})
                 }
@@ -207,7 +207,7 @@ class UpdateDownloadPolicyTest {
                     override fun disconnect() {}
                     override fun usingProxy()=false
                     override fun getResponseCode():Int { assertFalse(instanceFollowRedirects);return if(tried.size==1)302 else 200 }
-                    override fun getHeaderField(key:String?)="https://release-assets.githubusercontent.com/signed"
+                    override fun getHeaderField(key:String?)=if(key == "Location") "https://release-assets.githubusercontent.com/signed" else null
                     override fun getContentLengthLong()=10L
                     override fun getInputStream(): InputStream=ByteArrayInputStream(ByteArray(10) { if(tried.size==2)0 else it.toByte() })
                 }

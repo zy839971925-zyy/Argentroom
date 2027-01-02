@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onRoot
@@ -380,7 +381,7 @@ class SettingsScreenUiTest {
         }
         toolbar.assertIsDisplayed().performClick()
         field.performTextInput(str(R.string.screen_settings_start_screen))
-        compose.onNode(dialog and hasText(str(R.string.screen_settings_start_screen))).assertDoesNotExist()
+        compose.onNode(dialog and hasText(str(R.string.screen_settings_start_screen)) and !hasSetTextAction()).assertDoesNotExist()
         // Search and disclosure do not write preferences.
         assertTrue(calls.settings.isEmpty())
     }

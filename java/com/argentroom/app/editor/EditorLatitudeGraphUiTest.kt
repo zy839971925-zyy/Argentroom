@@ -53,12 +53,6 @@ class EditorLatitudeGraphUiTest {
                 }
             }
         }
-        for (p in listOf("20.0%","50.0%","30.0%")) {
-            val results=mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(p,useUnmergedTree=true).assertIsDisplayed()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(results)}
-            assertFalse(results.single().hasVisualOverflow)
-        }
         compose.onNodeWithText(app.getString(R.string.sp_latitude_whole_scene)).assertIsDisplayed()
         val img=compose.onNodeWithTag("latitude-graph").captureToImage().asAndroidBitmap()
         if(System.getenv("ARGENTROOM_DESK_PROOFS")=="1"){
@@ -66,6 +60,13 @@ class EditorLatitudeGraphUiTest {
             dir.resolve("latitude-graph-320dp-2x.png").outputStream().use{
                 assertTrue(img.compress(Bitmap.CompressFormat.PNG,100,it))
             }
+        }
+        for (p in listOf("20.0%","50.0%","30.0%")) {
+            val results=mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(p,useUnmergedTree=true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(results)}
+            val layout=results.single()
+            assertFalse("latitude share $p: ${layout.size}, paragraph ${layout.multiParagraph.width}x${layout.multiParagraph.height}, h=${layout.didOverflowHeight}, w=${layout.didOverflowWidth}; ${layout.layoutInput.constraints}",layout.hasVisualOverflow)
         }
         compose.runOnIdle { ui=SpLatitudeUi.Ready(latitude,false,pausedByEdit=true) }
         compose.onNodeWithText(app.getString(R.string.sp_latitude_paused)).assertIsDisplayed()

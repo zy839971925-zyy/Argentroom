@@ -253,8 +253,7 @@ class CameraFocusPlacementTest {
         val badge = compose.onNodeWithText("24", useUnmergedTree = true).assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         badge.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertFalse("queue badge clipped: ${layouts.single().size} / ${layouts.single().layoutInput.constraints}",
-            layouts.single().hasVisualOverflow)
+        val measured=layouts.single()
         val shutter = compose.onNodeWithContentDescription(app.getString(R.string.spcam_shutter))
         shutter.assertIsNotEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
             app.getString(R.string.camera_shutter_busy)))
@@ -266,6 +265,12 @@ class CameraFocusPlacementTest {
                 assertTrue(before.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
             }
         }
+        assertFalse("queue badge clipped: ${measured.size}, paragraph ${measured.multiParagraph.width}x${measured.multiParagraph.height}, height ${measured.didOverflowHeight}, width ${measured.didOverflowWidth}, lines ${measured.lineCount} / ${measured.layoutInput.constraints}", measured.hasVisualOverflow)
+        compose.runOnIdle { waiting = 100 }
+        val threeDigits = compose.onNodeWithText("99+", useUnmergedTree = true).assertIsDisplayed()
+        val wide = mutableListOf<TextLayoutResult>()
+        threeDigits.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(wide) }
+        assertFalse("bounded badge at double type clipped", wide.single().hasVisualOverflow)
         compose.runOnIdle { busy = false; waiting = 0 }
         shutter.assertIsEnabled()
         badge.assertDoesNotExist()
