@@ -52,6 +52,7 @@ internal fun EditorSimulationPanel(
     onOpenPrintCurves: (id: String, name: String) -> Unit,
     onMeteringMethod:(String?)->Unit,
     part: SimPart = SimPart.FILM_STOCK,
+    rawReferenceBrightness: RawReferenceBrightnessControl? = null,
 ) {
     val printIds = remember(printGroups) { printGroups.flatMap { g -> g.options.map { it.id } } }
     // A black-and-white film only prints on silver paper (on a colour paper it renders orange),
@@ -67,6 +68,7 @@ internal fun EditorSimulationPanel(
         s = state,
         part = part,
         onMeteringMethod=onMeteringMethod,
+        rawReferenceBrightness=rawReferenceBrightness,
         photoDateStamp = photoDateStamp,
         filmPreviewHost = stockPreviewHost(filmPreviewVm, true),
         // Explicitly choosing a paper returns to printing, just like the phone picker.

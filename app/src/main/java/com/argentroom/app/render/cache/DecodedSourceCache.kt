@@ -248,7 +248,11 @@ internal class DecodedSourceCache(
      * A reference can outlive an entry, but must not pin its LinearImage. A replacement
      * under the very same URI/request gets a fresh identity, unlike the request ticket.
      */
-    internal class FrameIdentity(val jpegHdrEvidence:JpegHdrInputEvidence=JpegHdrInputEvidence.UNKNOWN) {
+    internal class FrameIdentity(
+        val jpegHdrEvidence:JpegHdrInputEvidence=JpegHdrInputEvidence.UNKNOWN,
+        /** A real native RAW decode, not an embedded-preview platform fallback. */
+        val nativeRaw: Boolean = false,
+    ) {
         @Volatile var retired = false
             private set
         fun retire() { retired = true }
@@ -263,9 +267,11 @@ internal class DecodedSourceCache(
         private val original:Lease? = null,
         private val neutralDisplay:NeutralDisplayReference?=null,
         inputHdr:JpegHdrInputEvidence=JpegHdrInputEvidence.UNKNOWN,
+        inputNativeRaw: Boolean = false,
     ) {
         private var leases = 0
-        val identity=FrameIdentity(original?.identity?.jpegHdrEvidence?:inputHdr)
+        val identity=FrameIdentity(original?.identity?.jpegHdrEvidence?:inputHdr,
+            original?.identity?.nativeRaw?:inputNativeRaw)
         private val originalImage get()=original?.image?:image
         private val originalIdentity get()=original?.identity?:identity
         private val creativeReference get()=original==null&&
@@ -385,7 +391,7 @@ internal class DecodedSourceCache(
      * closed here and can never evict a newer cache entry.
      */
     fun publish(ticket: Ticket, img: LinearImage, original:Lease?=null,neutralDisplay:NeutralDisplayReference?=null,
-                inputHdr:JpegHdrInputEvidence=JpegHdrInputEvidence.UNKNOWN): Boolean {
+                inputHdr:JpegHdrInputEvidence=JpegHdrInputEvidence.UNKNOWN, inputNativeRaw:Boolean=false): Boolean {
         var accepted = false
         var transferredOriginal=false
         val previous = try {
@@ -406,7 +412,7 @@ internal class DecodedSourceCache(
                         // Entry construction is the ownership-transfer point for img. If it fails,
                         // the catch below closes the still-unowned incoming image exactly once.
                         constructionHooks.beforeEntryConstruction()
-                        entry = Entry(ticket.request,img,constructionHooks,original,neutralDisplay,inputHdr)
+                        entry = Entry(ticket.request,img,constructionHooks,original,neutralDisplay,inputHdr,inputNativeRaw)
                         transferredOriginal=true
                     }
                     accepted = true

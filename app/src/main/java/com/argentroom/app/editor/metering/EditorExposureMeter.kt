@@ -35,7 +35,15 @@ internal fun chooseEditorExposureMeter(
     previewRevision: Long,
     onLocked: (Float) -> Unit,
     currentRevision: () -> Long = { previewRevision },
+    canFitReference: () -> Boolean = { true },
+    onReferenceApplied: (Float,Boolean) -> Unit = { _,_ -> },
 ) {
+    if(method==RAW_REFERENCE_BRIGHTNESS_ACTION){
+        requestRawReferenceBrightness(context,scope,dispatchers,screen,session,tools,engine,
+            currentRevision,canFitReference,onReferenceApplied)
+        return
+    }
+    screen.cancelReferenceBrightness()
     screen.matrixMeterJob?.cancel()
     screen.grayPointGate.invalidate()
     val params = session.params

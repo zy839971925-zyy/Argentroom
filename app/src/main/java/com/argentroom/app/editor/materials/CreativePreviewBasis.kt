@@ -9,6 +9,7 @@ import com.argentroom.app.render.DecodedSourceCache
 import com.argentroom.app.render.SingleFlight
 import com.argentroom.app.render.checkedRgbFloatByteCount
 import com.argentroom.app.render.checkedRgbFloatByteWindow
+import com.argentroom.app.source.SourceKind
 import com.argentroom.app.source.SourceDecodeRequest
 import com.argentroom.app.source.SourceDecodeResult
 import com.argentroom.app.source.NeutralProxyRequest
@@ -70,7 +71,8 @@ internal class CreativePreviewBasis(
                 // long-lived neutral cache. Keep the ordinary fallback.
                 fresh.image.close();reject(base);return@run
             }
-            val accepted=cache.publish(base.ticket,fresh.image,inputHdr=fresh.jpegHdrEvidence)
+            val accepted=cache.publish(base.ticket,fresh.image,inputHdr=fresh.jpegHdrEvidence,
+                inputNativeRaw=base.decode.kind==SourceKind.RAW&&!fresh.usedPlatformFallback)
             if(accepted&&fresh.usedPlatformFallback&&cache.isCurrent(base.ticket))onPlatformFallback()
         }
         return cache.acquire(base.ticket)

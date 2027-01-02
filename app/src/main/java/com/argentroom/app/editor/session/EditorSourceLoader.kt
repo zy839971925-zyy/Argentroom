@@ -204,7 +204,8 @@ internal class EditorSourceLoader(
                         prepareDeepCreativeInput(input,snapshot.decode,crop,{cc.ensureActive()},{cc[Job]?.isActive==false})
                     }
                     val accepted=cache.publish(ticket,prepared.decoded.image,neutralDisplay=prepared.reference,
-                        inputHdr=prepared.decoded.jpegHdrEvidence)
+                        inputHdr=prepared.decoded.jpegHdrEvidence,
+                        inputNativeRaw=snapshot.decode.kind==SourceKind.RAW&&!prepared.decoded.usedPlatformFallback)
                     if(accepted&&prepared.decoded.usedPlatformFallback)withContext(dispatchers.mainImmediate){
                         if(cache.isCurrent(ticket))dngFallbackNotice=true
                     }
@@ -221,7 +222,8 @@ internal class EditorSourceLoader(
                 )
                 // publish() consumes the image even when this ticket became stale. An old
                 // detached decode therefore cannot evict the newest source generation.
-                val accepted=cache.publish(ticket,decoded.image,inputHdr=decoded.jpegHdrEvidence)
+                val accepted=cache.publish(ticket,decoded.image,inputHdr=decoded.jpegHdrEvidence,
+                    inputNativeRaw=snapshot.decode.kind==SourceKind.RAW&&!decoded.usedPlatformFallback)
                 if (accepted && decoded.usedPlatformFallback) {
                     withContext(dispatchers.mainImmediate) {
                         if (cache.isCurrent(ticket)) dngFallbackNotice = true

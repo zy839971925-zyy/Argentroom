@@ -42,4 +42,15 @@
     <string name="archive_develop_open_results">See results in Original Archive</string>
     <string name="archive_develop_brief">Own saved edits. Adds new photos. Skips missing edits.</string>
     <string name="archive_develop_start_action">Develop now</string>
+    <string name="raw_reference_match">Match embedded RAW preview</string>
+    <string name="raw_reference_cancel">Cancel brightness match</string>
+    <string name="raw_reference_unavailable">No independently verified RAW preview is ready.</string>
+    <string name="raw_reference_geometry">The RAW and embedded preview framing is not verified. Try the whole, unstraightened photo.</string>
+    <string name="raw_reference_missing">This RAW has no usable embedded JPEG reference.</string>
+    <string name="raw_reference_midtones">The reference has too few reliable midtones.</string>
+    <string name="raw_reference_no_match">No useful film EV match. Your exposure and print settings were kept.</string>
+    <string name="raw_reference_timeout">Brightness matching timed out. Your edit was kept.</string>
+    <string name="raw_reference_already">The developed proof is already close to the reference.</string>
+    <string name="raw_reference_applied">Approximate proof match: film EV %1$+.2f. Undo to revert.</string>
+    <string name="raw_reference_applied_limited">Film EV %1$+.2f; highlight protection limited the match. Undo to revert.</string>
 </resources>

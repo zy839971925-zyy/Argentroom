@@ -42,4 +42,15 @@
     <string name="archive_develop_open_results">在原片库查看结果</string>
     <string name="archive_develop_brief">沿用各自配方，新增成片；无配方跳过。</string>
     <string name="archive_develop_start_action">开始显影</string>
+    <string name="raw_reference_match">匹配 RAW 内嵌预览亮度</string>
+    <string name="raw_reference_cancel">取消亮度匹配</string>
+    <string name="raw_reference_unavailable">暂无独立且已验证的 RAW 参考。</string>
+    <string name="raw_reference_geometry">RAW 与内嵌预览的构图无法核实。可尝试未拉直的完整画幅。</string>
+    <string name="raw_reference_missing">此 RAW 没有可用的内嵌 JPEG 参考。</string>
+    <string name="raw_reference_midtones">参考图中的可靠中间调不足。</string>
+    <string name="raw_reference_no_match">未找到有效的胶片 EV，已保留原曝光与印相设置。</string>
+    <string name="raw_reference_timeout">亮度匹配已超时，未更改编辑。</string>
+    <string name="raw_reference_already">显影小样亮度已接近参考。</string>
+    <string name="raw_reference_applied">小样近似匹配：胶片 EV %1$+.2f。可撤销。</string>
+    <string name="raw_reference_applied_limited">胶片 EV %1$+.2f；为保护高光未继续提升。可撤销。</string>
 </resources>

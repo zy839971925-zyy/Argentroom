@@ -134,6 +134,17 @@ internal class EditorScreenState {
     val metadataEpoch: MutableLongState = mutableLongStateOf(0L)
     var matrixMeterJob: kotlinx.coroutines.Job? = null
     val grayPointGate=GrayPointRequestGate()
+    var referenceBrightnessJob: kotlinx.coroutines.Job? = null
+    var referenceBrightnessSerial = 0L
+        private set
+    val referenceBrightnessBusyState = mutableStateOf(false)
+
+    fun cancelReferenceBrightness() {
+        referenceBrightnessSerial++
+        referenceBrightnessJob?.cancel()
+        referenceBrightnessJob = null
+        referenceBrightnessBusyState.value = false
+    }
     val pendingPresetExportState: MutableState<String?> = mutableStateOf(null)
     // What the running export rendered, so Share stays current until the next edit.
     val exportBaselineState: MutableState<Pair<EditSnapshot, Category?>?> = mutableStateOf(null)
@@ -152,6 +163,7 @@ internal class EditorScreenState {
         metadataEpoch.longValue++
         sourceRevision.retire()
         matrixMeterJob?.cancel()
+        cancelReferenceBrightness()
         grayPointGate.invalidate()
         publicationGate.invalidate()
         sourceCache.invalidate()
@@ -184,6 +196,7 @@ internal class EditorScreenState {
     fun release() {
         sourceRevision.retire()
         matrixMeterJob?.cancel()
+        cancelReferenceBrightness()
         grayPointGate.invalidate()
         gpuProxyLeaseState.value?.close()
         gradeCache.close()

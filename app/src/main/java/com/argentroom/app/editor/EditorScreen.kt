@@ -910,7 +910,7 @@ internal fun EditorScreen(
     // catches up after a fast Share (Codex on #535).
     var exportBaseline by screen.exportBaselineState
     LaunchedEffect(exportInFlight) {
-        if (exportInFlight) exportBaseline = snapshotNow() to activeCategory
+        if (exportInFlight) { screen.cancelReferenceBrightness(); exportBaseline = snapshotNow() to activeCategory }
     }
     if (exportDone && exportLastShare != null) {
         LaunchedEffect(exportLastShare) {
@@ -1177,6 +1177,12 @@ internal fun EditorScreen(
         chooseEditorExposureMeter(
             method, ctx, scope, dispatchers, screen, session, toolVm,
             engine = { engineState.value }, previewRevision = previewRevision, currentRevision = { currentMeterRevision.value },
+            canFitReference = { !exportVm.current.inFlight && !interacting.value && sourceRenderAllowed },
+            onReferenceApplied = { delta, limited ->
+                status = ctx.getString(if(limited) R.string.raw_reference_applied_limited else R.string.raw_reference_applied,delta)
+                scope.showEditorMessage(screen.snackbarHost,status)
+                previewTick++
+            },
             onLocked = { ev ->
                 status = ctx.getString(R.string.meter_locked_ev, ev)
                 previewTick++
@@ -1403,8 +1409,13 @@ internal fun EditorScreen(
         settings, enabled = !exportInFlight && !modalOverlayShown && !interacting.value &&
             (!spNarrow || (spMaterials == null && !spToolsOpen)),
     )
+    // Leaving the exposure controls cancels the optional reference fit;
+    // it must never change an edit after the user moved to a different task.
+    LaunchedEffect(spStage,spMaterials,spToolsOpen,spTool,activeCategory,workspace.simple,toolUi.anyOverlayOpen) {
+        if (screen.referenceBrightnessBusyState.value) screen.cancelReferenceBrightness()
+    }
     val deskTouch = com.argentroom.app.silverphase.rememberSpHaptics()
-    val spCameraOpen = !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
+    val spCameraOpen = !screen.referenceBrightnessBusyState.value && !workspace.simple && spNarrow && spStage == com.argentroom.app.silverphase.SpStage.CAMERA
     val spLatitudeUi by rememberEditorLatitudeMeasurement(
         engine, sourceUri, sourceKind.name, previewRevision, spCameraOpen, spLatitudeRetry,
         session.params, interacting, dispatchers.default, screen,
@@ -1435,6 +1446,9 @@ internal fun EditorScreen(
         override val jpegHdrEvidence:com.argentroom.app.render.JpegHdrInputEvidence get()=liveJpegHdrEvidence
         override val imageAspect: Float get() = preview?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1.5f
         override val enabled: Boolean get() = engine != null && spRenderAllowed && !spExportInFlight
+        override val supportsRawReferenceBrightness: Boolean get() = true
+        override val referenceBrightnessBusy: Boolean get() = screen.referenceBrightnessBusyState.value
+        override fun matchRawReferenceBrightness() { chooseEditorMeter(RAW_REFERENCE_BRIGHTNESS_ACTION) }
         override fun setMeteringMethod(method:String?){chooseEditorMeter(method)}
         override fun interaction(active: Boolean) {
             if (active) spSliderInteraction.onChange(null) else spSliderInteraction.onFinished()

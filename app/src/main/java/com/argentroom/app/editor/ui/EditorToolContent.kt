@@ -145,6 +145,9 @@ internal fun ColumnScope.EditorToolContent(
             onOpenFilmCurves = onOpenFilmCurves,
             onOpenPrintCurves = onOpenPrintCurves,
             onMeteringMethod=onMeteringMethod,
+            rawReferenceBrightness = if(isRawSource) RawReferenceBrightnessControl(
+                screen.referenceBrightnessBusyState.value,edgeEnabled&&!interacting.value,
+                {onMeteringMethod(RAW_REFERENCE_BRIGHTNESS_ACTION)}) else null,
             stockPreviewHost = stockPreviewHost,
             checkpointEditorSession = checkpointEditorSession,
             sourceKey = sourceUri,

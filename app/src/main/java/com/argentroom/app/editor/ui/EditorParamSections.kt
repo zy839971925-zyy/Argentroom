@@ -322,6 +322,7 @@ internal fun SimulationSection(
     filmStripSourceKey: Any? = null,
     filmStripPaused: Boolean = false,
     part: SimPart = SimPart.FILM_STOCK,
+    rawReferenceBrightness: RawReferenceBrightnessControl? = null,
 ) {
     var expanded by remember { mutableStateOf(true) }
     SectionCard(stringResource(R.string.editor_sim_title), expanded, { expanded = it }) {
@@ -379,6 +380,9 @@ internal fun SimulationSection(
                     onAutoExposureChange = { if(!it)onMeteringMethod(null) else s.autoExposure=true },
                     onMethodChange = onMeteringMethod,
                 )
+                rawReferenceBrightness?.let { control ->
+                    RawReferenceBrightnessButton(control.busy,control.enabled,control.onClick)
+                }
                 if(s.autoExposure&&s.meteringAnchor?.method==s.autoExposureMethod){
                     InstrumentTooltip(stringResource(R.string.meter_locked_ev,requireNotNull(s.meteringAnchor).ev))
                     InstrumentTooltip(stringResource(R.string.meter_anchor_hint))

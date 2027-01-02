@@ -61,6 +61,10 @@ internal interface SpEditorHost : SpMaterialHost {
     /** The scene-latitude measurement for the 拍摄 panel (SpLatitude.kt). */
     val latitude: SpLatitudeUi get() = SpLatitudeUi.Idle
     fun retryLatitude() {}
+    val referenceBrightnessBusy: Boolean get() = false
+    /** Only the real editor host enables this source-bound operation. */
+    val supportsRawReferenceBrightness: Boolean get() = false
+    fun matchRawReferenceBrightness() {}
     /** Continuous ruler interaction began (true) or ended (false). */
     fun interaction(active: Boolean)
     /** The Android crop tool's panel, shown inside the 构图 panel. */
@@ -92,6 +96,10 @@ internal fun SpMeteringControls(host: SpEditorHost) {
         enabled = host.enabled, help = R.string.sp_help_metering,
         reselectOptions = setOf("spot_point", "adaptive_matrix"),
     ) { id -> host.setMeteringMethod(id.takeUnless { it == "custom" }) }
+    if (host.isRaw && host.supportsRawReferenceBrightness) {
+        com.argentroom.app.editor.RawReferenceBrightnessButton(host.referenceBrightnessBusy,host.enabled,
+            host::matchRawReferenceBrightness)
+    }
     if (s.autoExposure && s.meteringAnchor?.method == s.autoExposureMethod) {
         SpHelp(spS(R.string.meter_locked_ev, requireNotNull(s.meteringAnchor).ev))
         SpHelp(spS(R.string.meter_anchor_hint))
