@@ -169,6 +169,7 @@ internal fun NativeOpticContent(
     var preset by remember{mutableStateOf(prefs.outputPreset)}
     var pixelLimit by remember{mutableStateOf(prefs.pixelLimit)}
     var exposure by remember{mutableFloatStateOf(entry.filmEv.coerceIn(SpCameraDevelop.EV_MIN,SpCameraDevelop.EV_MAX))}
+    var recordFilmMeter by remember { mutableStateOf(prefs.recordFilmMeter) }
     var metering by remember{mutableStateOf(prefs.metering.takeUnless{it==SpCameraMetering.SPOT_POINT}?:SpCameraMetering.CENTER_WEIGHTED)}
     var creativeOpen by remember{mutableStateOf(false)}
     val chooseSave=rememberCameraSaveChoice()
@@ -255,7 +256,7 @@ internal fun NativeOpticContent(
         val destination=chooseSave()
         if(destination==CameraSaveChoice.REVIEW)return
         val recipe=cameraSelection(stock.id,metering,exposure,false,filmicLc).copy(
-            shotSettings=AppSettings.from(app).cameraShotSettings().withOutputPreset(preset).copy(pixelLimit=pixelLimit),
+            shotSettings=AppSettings.from(app).cameraShotSettings().withOutputPreset(preset).copy(pixelLimit=pixelLimit,recordFilmMeter=recordFilmMeter),
         )
         if(active.take(recipe,destination,deviceRotation)){filmOpen=false;touch.select()}
     }
@@ -409,11 +410,15 @@ internal fun NativeOpticContent(
     if(creativeOpen)AlertDialog(onDismissRequest={creativeOpen=false},
         title={Text(stringResource(R.string.camera_native_optics_creative))},
         text={Column(Modifier.verticalScroll(rememberScrollState())){
+            CaptureOutputSwitch(stringResource(R.string.camera_record_film_meter),recordFilmMeter) {
+                recordFilmMeter=it; prefs.recordFilmMeter=it
+            }
+            if(recordFilmMeter) FilmMeterReadout(shots.lastOrNull()?.captureReport?.developExposure)
             Text(formatEv(exposure))
             androidx.compose.material3.Slider(value=exposure,onValueChange={exposure=it},
                 valueRange=SpCameraDevelop.EV_MIN..SpCameraDevelop.EV_MAX)
             SpCameraMetering.entries.filter{it!=SpCameraMetering.SPOT_POINT}.forEach{mode->
-                TextButton(onClick={metering=mode}){
+                TextButton(onClick={metering=mode; prefs.metering=mode}){
                     Text((if(metering==mode)"✓  " else "")+stringResource(mode.labelRes))
                 }
             }

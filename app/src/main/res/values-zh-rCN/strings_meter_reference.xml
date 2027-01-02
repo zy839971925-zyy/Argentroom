@@ -3,4 +3,8 @@
     <string name="meter_reference_loading">正在读取原始场景。当前测光继续生效。</string>
     <string name="meter_reference_failed">未取得这张照片的原始场景。可以重试，或保留当前测光。</string>
     <string name="meter_reference_retry">重新生成预览</string>
+    <string name="camera_record_film_meter">记录显影测光（实验）</string>
+    <string name="camera_film_meter_last">上一张 · %1$s · %2$s EV</string>
+    <string name="camera_film_meter_off">上一张未启用胶片自动测光。</string>
+    <string name="camera_film_meter_after">启用胶片测光后，显影完成会记录这张原片的测光值，不改变相机曝光。</string>
 </resources>

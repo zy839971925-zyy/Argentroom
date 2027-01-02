@@ -11,6 +11,7 @@ on:
         default: transactions
         options:
           - transactions
+          - tele-meter-ui
           - jpeg-source-identity
           - editor-save
           - dng-receipts
@@ -89,6 +90,8 @@ jobs:
           ARGENTROOM_STUDIO_PROOFS: '1'
         run: |
           set -euo pipefail
+          # Fresh Actions worktrees do not contain the external QA source set.
+          python3 tools/qa/android_suite.py init
           if [[ "$EVIDENCE" == jpeg-source-identity || "$EVIDENCE" == editor-save ]]; then
             export ARGENTROOM_JPEG_SOURCE_CONTRACT="$RUNNER_TEMP/argentroom-gallery-jpeg"
             mkdir -p "$ARGENTROOM_JPEG_SOURCE_CONTRACT"
@@ -115,6 +118,12 @@ jobs:
               ./gradlew --no-daemon -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
                 --tests '*ActualGalleryJpegRoundTripTest' --stacktrace
             fi
+          elif [[ "$EVIDENCE" == tele-meter-ui ]]; then
+            ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
+              --tests '*SettingsScreenUiTest' --tests '*EditorExposureOwnershipTest' \
+              --tests '*RegisteredGrayPickerUiTest' --tests '*SpCameraBenchUiTest' \
+              --tests '*CameraCaptureEvidenceTest' --tests '*CameraCaptureReportUiTest' \
+              --tests '*SpCameraCaptureFilesTest' --tests '*CameraOriginalPromotionTest' --stacktrace
           elif [[ "$EVIDENCE" == dng-receipts ]]; then
             export ARGENTROOM_DNG_CALIBRATION_FIXTURES="$RUNNER_TEMP/dng-calibration-public"
             export ARGENTROOM_CAPTURE_EVIDENCE_PROOFS=1

@@ -900,6 +900,7 @@ internal object SpCameraDevelop {
                     onRenderGeometry={facts.rendered=it},
                     onEncodedGeometry={facts.encoded=it},
                     onCaptureDevelopExposure=facts::observeDevelopExposure,
+                    onCaptureFilmMeter=if (shotSettings.recordFilmMeter) facts::observeFilmMeter else null,
                     cameraShotTrace=validCaptureTrace(shotSettings.shutterEvidence?.trace),
                     onSourceDecoded={state,image->
                         // Compute the same, source-local decision once on the

@@ -31,7 +31,7 @@ internal enum class CameraSection(val label: Int) {
 internal data class FinderPreferences(
     val front: Boolean, val raw: Boolean, val quick: Boolean, val flash: Int?, val timer: ShotDelay,
     val metering: SpCameraMetering, val grid: GridMode, val level: Boolean, val square: Boolean,
-    val monitor: Boolean, val preview: Boolean, val assumeSdr: Boolean?,
+    val monitor: Boolean, val preview: Boolean, val assumeSdr: Boolean?, val recordFilmMeter:Boolean=false,
 ) {
     fun forExperiment() = copy(raw=true, quick=false, flash=flash?.let { ImageCapture.FLASH_MODE_OFF })
 }
@@ -102,6 +102,9 @@ internal fun ShootingChoices(s: FinderPreferences, change: (FinderPreferences) -
     }, s.timer) { change(s.copy(timer=it)) }
     ChoiceStrip(R.string.spcam_metering,SpCameraMetering.entries.map { it to stringResource(it.labelRes) },
         s.metering) { change(s.copy(metering=it)) }
+    CaptureOutputSwitch(stringResource(R.string.camera_record_film_meter),s.recordFilmMeter) {
+        change(s.copy(recordFilmMeter=it))
+    }
 }
 
 @Composable

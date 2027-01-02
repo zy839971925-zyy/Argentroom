@@ -59,6 +59,21 @@ fun DiagnosticsScreen() {
     var log by remember { mutableStateOf<String?>(null) }
     var engineCache by remember { mutableStateOf<String?>(null) }
     var device by remember { mutableStateOf<String?>(null) }
+    var deviceOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var cacheOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var cacheRefresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var cacheLoadedGeneration by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    LaunchedEffect(deviceOpen) {
+        if(deviceOpen && device==null) device=withContext(dispatchers.io) {
+            runCatching { DeviceSummary.text(ctx) }.getOrDefault("")
+        }
+    }
+    LaunchedEffect(cacheOpen,cacheRefresh) {
+        if (cacheOpen && cacheLoadedGeneration != cacheRefresh) {
+            engineCache = withContext(dispatchers.default) { Diagnostics.engineCacheSnapshot() }
+            cacheLoadedGeneration = cacheRefresh
+        }
+    }
     var exits by remember { mutableStateOf<String?>(null) }
     var camera by remember { mutableStateOf<String?>(null) }
     var cameraLoading by remember { mutableStateOf(false) }
@@ -66,8 +81,6 @@ fun DiagnosticsScreen() {
     // Read the persisted crash off the main thread (file IO).
     LaunchedEffect(Unit) {
         crash = withContext(dispatchers.io) { Diagnostics.lastCrash(ctx) }
-        engineCache = withContext(dispatchers.default) { Diagnostics.engineCacheSnapshot() }
-        device = withContext(dispatchers.io) { runCatching { DeviceSummary.text(ctx) }.getOrDefault("") }
         exits = withContext(dispatchers.io) { ExitHistory.read(ctx) }
         events = withContext(dispatchers.io) { DiagLog.read(ctx, 16 * 1024) }
     }
@@ -122,7 +135,11 @@ fun DiagnosticsScreen() {
 
         // --- 1.0.1: device and GPU ---
         SectionHeading(stringResource(R.string.diag_device_heading))
-        SpReveal(device) { MonoBlock(it) }
+        val deviceHeading=stringResource(R.string.diag_device_heading)
+        OutlinedButton(onClick={deviceOpen=!deviceOpen},modifier=Modifier.semantics { contentDescription=deviceHeading }) {
+            Text(stringResource(if(deviceOpen)R.string.widget_section_collapse else R.string.widget_section_expand))
+        }
+        SpReveal(device.takeIf { deviceOpen }) { MonoBlock(it) }
 
         SectionHeading(stringResource(R.string.diag_camera_heading))
         Text(
@@ -191,21 +208,19 @@ fun DiagnosticsScreen() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        engineCache?.let { MonoBlock(it) }
-            ?: Text(
-                stringResource(R.string.screen_diag_cache_loading),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        OutlinedButton(
-            onClick = {
-                scope.launch(dispatchers.default) {
-                    val snapshot = Diagnostics.engineCacheSnapshot()
-                    withContext(dispatchers.main) { engineCache = snapshot }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.screen_diag_refresh_cache)) }
+        val cacheHeading=stringResource(R.string.screen_diag_cache_heading)
+        OutlinedButton(onClick={cacheOpen=!cacheOpen},modifier=Modifier.fillMaxWidth().semantics { contentDescription=cacheHeading }) {
+            Text(stringResource(if(cacheOpen) R.string.widget_section_collapse else R.string.widget_section_expand))
+        }
+        if(cacheOpen){
+            SpReveal(engineCache) { MonoBlock(it) }
+            if(engineCache==null) Text(stringResource(R.string.screen_diag_cache_loading),
+                style=MaterialTheme.typography.bodySmall,
+                modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+            else OutlinedButton(onClick={cacheRefresh++},modifier=Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.screen_diag_refresh_cache))
+            }
+        }
 
         // --- logcat snapshot ---
         SectionHeading(stringResource(R.string.screen_diag_logcat_heading))

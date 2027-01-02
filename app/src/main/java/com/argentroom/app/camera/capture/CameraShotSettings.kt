@@ -48,6 +48,7 @@ internal data class CameraShotSettings(
     val nativeCapture:CameraNativeEvidence?=null,
     val filmSpot:CameraFilmSpot?=null,
     val nativeJpegCapture:CameraNativeJpegEvidence?=null,
+    val recordFilmMeter:Boolean=false,
 ) {
     fun applyDefaults(state: ParamsState, availableProfiles: List<String>) {
         colourIntent.applyTo(state)
@@ -82,6 +83,7 @@ internal data class CameraShotSettings(
         put("frame", frame.look.toJson())
         put("keepGps", keepGps)
         put("fastRender", fastRender)
+        if(recordFilmMeter) put("recordFilmMeter", true)
         put("fastNoise", fastNoise)
         put("outputPreset", outputPreset?.encode() ?: JSONObject.NULL)
         put("pixelLimit", pixelLimit.name)
@@ -151,6 +153,7 @@ internal data class CameraShotSettings(
                 json.optJSONObject("nativeCapture")?.let(CameraNativeEvidence::read),
                 json.optJSONObject("filmSpot")?.let(CameraFilmSpot::read),
                 json.optJSONObject("nativeJpegCapture")?.let(CameraNativeJpegEvidence::read),
+                json.optBoolean("recordFilmMeter",false),
             ).also { require(outputPreset == null || outputPreset.outputFrame() == it.frame) }
         }.getOrNull()
     }

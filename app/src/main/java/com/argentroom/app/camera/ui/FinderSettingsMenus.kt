@@ -103,6 +103,7 @@ internal fun FlashButton(mode: Int, enabled: Boolean, rotation: Float, onClick: 
 internal fun MeteringMenu(
     value: SpCameraMetering, enabled: Boolean, rotation: Float,
     sensor: SensorExposure?, changing: Boolean, onSensor: (Int) -> Unit,
+    recording:Boolean=false, recordedFilmMeter:CaptureDevelopExposure?=null,
     onChange: (SpCameraMetering) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -118,6 +119,7 @@ internal fun MeteringMenu(
                 style = SpDesign.sectionTitle, color = glassPalette().ink,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if(recording) FilmMeterReadout(recordedFilmMeter)
             for (m in SpCameraMetering.entries) {
                 StudioDropdownItem(
                     text = { Text(stringResource(m.labelRes), style = SpDesign.parameter, color = glassPalette().ink) },
@@ -372,4 +374,18 @@ private fun CameraOriginalGate(
             SpCamGlyphIcon(SpCamGlyph.GRID, color, Modifier.size(SpDesign.glyphSize).rotate(rotation))
         }
     }
+}
+
+
+/** The prior shutter receipt, not an approximation from the current viewfinder. */
+@Composable
+internal fun FilmMeterReadout(measured:CaptureDevelopExposure?) {
+    val actual=measured?.sceneMeterEv
+    val label = when {
+        measured!=null && actual!=null -> stringResource(R.string.camera_film_meter_last,
+            stringResource(measured.mode.labelRes),formatEv(actual.toFloat()))
+        measured?.mode==SpCameraMetering.OFF -> stringResource(R.string.camera_film_meter_off)
+        else -> stringResource(R.string.camera_film_meter_after)
+    }
+    Text(label, style=SpDesign.help, modifier=Modifier.padding(horizontal=16.dp,vertical=6.dp))
 }

@@ -83,6 +83,9 @@ internal data class BatchExportSource(
     // A direct shutter's optional random receipt. Archive redevelopments
     // do not inherit it; join only the successfully published render.
     val cameraShotTrace: String? = null,
+    /** Opt-in film meter. Observe the exact linear input and renderer parameters,
+     * never alter them, never use a screen bitmap or request another exposure. */
+    val onCaptureFilmMeter:((Double)->Unit)?=null,
 )
 
 /**
@@ -545,6 +548,17 @@ private suspend fun exportBatchPhoto(
                 late.close()
             },
         ) { cancellation ->
+            if(params.camera.autoExposure) source.onCaptureFilmMeter?.let { report ->
+                try {
+                    // The native meter is the render's own pre-crop operation. A locked
+                    // matrix/point already has the exact EV; do not recompute it.
+                    val ev = if(params.camera.autoExposureLocked) params.camera.autoExposureLockEv.toDouble()
+                        else engine.meterExposureEv(image, params, cancellation)
+                    if(ev.isFinite()) report(ev)
+                } catch(cancel:CancellationException) { throw cancel }
+                  catch(_:Exception) { /* telemetry unavailable; preserve the real print */ }
+                  catch(_:OutOfMemoryError) { /* optional measurement must not veto capture */ }
+            }
             engine.simulate(image, params, RenderKind.EXPORT, cancellation).also { result ->
                 // The camera print follows this batch route, not EditorExportAction.
                 // Read the render-local snapshot before this native worker is released.

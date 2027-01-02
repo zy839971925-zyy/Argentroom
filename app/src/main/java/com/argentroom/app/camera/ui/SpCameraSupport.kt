@@ -95,6 +95,10 @@ internal class SpCameraPrefs(context: Context) {
     var level: Boolean
         get() = p.getBoolean("level", false)
         set(v) = p.edit { putBoolean("level", v) }
+    /** Opt-in receipt of the scene-linear meter, not a hardware AE override. */
+    var recordFilmMeter: Boolean
+        get() = p.getBoolean("record_film_meter_v1", false)
+        set(v) = p.edit { putBoolean("record_film_meter_v1", v) }
     var metering: SpCameraMetering
         get() = SpCameraMetering.parse(p.getString("metering", null))
         set(v) = p.edit { putString("metering", v.name) }

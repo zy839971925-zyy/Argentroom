@@ -3,4 +3,8 @@
     <string name="meter_reference_loading">Reading the original scene. Your current meter stays active.</string>
     <string name="meter_reference_failed">Could not read the original scene. Retry, or keep your current meter.</string>
     <string name="meter_reference_retry">Retry preview</string>
+    <string name="camera_record_film_meter">Record film metering (experimental)</string>
+    <string name="camera_film_meter_last">Last photo · %1$s · %2$s EV</string>
+    <string name="camera_film_meter_off">The last photo used no automatic film metering.</string>
+    <string name="camera_film_meter_after">With film metering on, the developed photo records its actual scene reading. This does not change sensor exposure.</string>
 </resources>

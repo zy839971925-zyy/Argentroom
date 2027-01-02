@@ -241,6 +241,9 @@ internal fun CameraCaptureReportContent(report:CameraCaptureReport,cameraSurface
     val developRows=develop?.let{d->
         buildList {
             add(stringResource(R.string.capture_evidence_meter_mode) to stringResource(d.mode.labelRes))
+            if (d.frozen == null) d.sceneMeterEv?.let { ev ->
+                add(stringResource(R.string.capture_evidence_meter_ev) to "${formatEv(ev.toFloat())} EV")
+            }
             d.frozen?.let{anchor->
                 add(stringResource(R.string.capture_evidence_meter_ev) to "${formatEv(anchor.ev)} EV")
                 if(anchor.x!=null&&anchor.y!=null) add(stringResource(R.string.capture_evidence_meter_point) to

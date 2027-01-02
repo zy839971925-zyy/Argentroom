@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -247,19 +248,7 @@ internal fun SettingsScreen(
         RenderSettingsSection(state, onAction, filmGroups, printGroups)
 
         // --- 1.0.1: Performance (which GPU renders) ---
-        val gpuUnavailable = stringResource(R.string.settings_gpu_unavailable)
-        val gpuLine by produceState(initialValue = "…", key1 = gpuUnavailable) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                // This row is informational. Keep diagnostics and all other controls usable
-                // if a device cannot link the native renderer; never infer an active GPU.
-                try {
-                    com.argentroom.engine.SpektraEngine.gpuDeviceInfo()
-                        .substringBefore(';').trim().ifEmpty { gpuUnavailable }
-                } catch (_: LinkageError) {
-                    gpuUnavailable
-                }
-            }
-        }
+        var gpuExpanded by rememberSaveable { mutableStateOf(false) }
         SettingsGroup(
             stringResource(R.string.screen_settings_diagnostics_logs),
             order = 6,
@@ -271,11 +260,23 @@ internal fun SettingsScreen(
                         onClick = onOpenDiagnostics, selected = selectedDetail == SettingsDetail.DIAGNOSTICS)
                 }
                 add {
-                    val title = stringResource(R.string.settings_gpu_device)
-                    Column(Modifier.fillMaxWidth().settingsTarget(title).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text(title, style = MaterialTheme.typography.bodyMedium)
-                        Text(gpuLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val unavailable = stringResource(R.string.settings_gpu_unavailable)
+                    val gpuLabel = stringResource(R.string.settings_gpu_device)
+                    val cachedGpu by produceState<String?>(initialValue=null, key1=gpuExpanded, key2=unavailable) {
+                        if (gpuExpanded && value==null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            try {
+                                com.argentroom.engine.SpektraEngine.gpuDeviceInfo()
+                                    .substringBefore(';').trim().ifEmpty { unavailable }
+                            } catch (_: LinkageError) { unavailable }
+                              catch (_: RuntimeException) { unavailable }
+                        }
                     }
+                    val detail=cachedGpu.takeIf { gpuExpanded }
+                    val disclosure = stringResource(if (gpuExpanded) R.string.widget_state_expanded else R.string.widget_state_collapsed)
+                    NavRow(title = gpuLabel, icon = MaterialSymbols.Tune, trailing = MaterialSymbols.ExpandMore,
+                        expanded = gpuExpanded, supporting = detail,
+                        modifier = Modifier.semantics { stateDescription = disclosure },
+                        onClick = { gpuExpanded = !gpuExpanded })
                 }
             },
         )

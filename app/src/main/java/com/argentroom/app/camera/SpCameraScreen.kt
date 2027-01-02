@@ -418,6 +418,8 @@ private fun SpCameraContent(
     // Ordinary failures may be rejected synchronously during binding or later by the HAL.
     // Keep explicit physical intent across both. No retries after an issued shutter.
     var monitor by remember { mutableStateOf(false) }
+    var recordFilmMeter by remember { mutableStateOf(prefs.recordFilmMeter) }
+    LaunchedEffect(nativeOwned) { if (!nativeOwned) recordFilmMeter = prefs.recordFilmMeter }
     val routeAttempts = remember(menuLens,lensChoices) { menuLens?.let { opticBindAttempts(it,lensChoices) }.orEmpty() }
     var opticAttemptIndex by remember(menuLens,provider,prefersRaw,quick,captureSizeRevision,monitor,nativeRawMode,nightRawMode,freshRawMode) { mutableIntStateOf(0) }
     var opticExhausted by remember(menuLens,provider,prefersRaw,quick,captureSizeRevision,monitor,nativeRawMode,nightRawMode,freshRawMode) { mutableStateOf(false) }
@@ -1335,6 +1337,7 @@ private fun SpCameraContent(
             shotSettings = AppSettings.from(app).cameraShotSettings().withOutputPreset(outputPreset).copy(
                 shutterEvidence=shutterEvidence,
                 filmSpot=filmSpot,
+                recordFilmMeter=recordFilmMeter,
                 pixelLimit = outputPixels,
                 rawFraming = frozenFraming ?: CameraRawFraming(),
             ),
@@ -1608,6 +1611,8 @@ private fun SpCameraContent(
                     metering, enabled = adjustable && pendingZoomAfterRebind == null, rotation = controlRotation,
                     sensor = lens?.exposure, changing = lens?.settingExposure == true,
                     onSensor = { cancelFinderBookmark();lens?.setExposure(it) },
+                    recordedFilmMeter = if(recordFilmMeter) latest?.captureReport?.developExposure else null,
+                    recording = recordFilmMeter,
                 ) {
                     cancelFinderBookmark()
                     metering = it
@@ -2010,7 +2015,7 @@ private fun SpCameraContent(
                     it.outputFormat==ImageCapture.OUTPUT_FORMAT_JPEG}?.resolutionInfo?.resolution,
                 finder = FinderPreferences(useFront, prefersRaw, quick, flashMode.takeIf { hasFlash },
                     timer, metering, grid, showLevel, square, monitor, liveLookWanted,
-                    liveLook.unknownSurfaceSerial?.let { unknownSdrGrant == it }),
+                    liveLook.unknownSurfaceSerial?.let { unknownSdrGrant == it }, recordFilmMeter),
                 onFinder = { next ->
                     if (next.raw != prefersRaw || next.quick != quick || next.monitor != monitor) {
                         cancelFinderBookmark()
@@ -2026,6 +2031,7 @@ private fun SpCameraContent(
                     if (showLevel != next.level) { showLevel=next.level; prefs.level=next.level }
                     if (square != next.square) { square=next.square; prefs.square=next.square }
                     monitor=next.monitor
+                    if(recordFilmMeter!=next.recordFilmMeter){recordFilmMeter=next.recordFilmMeter;prefs.recordFilmMeter=next.recordFilmMeter}
                     if (next.preview != liveLookWanted) toggleLiveLook()
                     if (next.assumeSdr != true) unknownSdrGrant=null
                     else if (liveLookWanted && lookSurface?.sdr == true &&

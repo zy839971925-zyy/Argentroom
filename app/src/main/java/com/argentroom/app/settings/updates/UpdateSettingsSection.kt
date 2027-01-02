@@ -45,20 +45,6 @@ internal fun UpdateSettingsSection(
         stringResource(R.string.github_update_heading),
         groupRows {
                 add {
-                    val stableLabel = stringResource(R.string.github_update_channel_stable)
-                    val betaLabel = stringResource(R.string.github_update_channel_beta)
-                    ChoiceRow(
-                        title = stringResource(R.string.github_update_channel_title),
-                        icon = MaterialSymbols.SystemUpdate,
-                        selected = updateUi.channel,
-                        options = ReleaseChannel.entries,
-                        display = { if (it == ReleaseChannel.STABLE) stableLabel else betaLabel },
-                        note = stringResource(R.string.github_update_channel_warning),
-                        enabled = updateUi.channelSwitchEnabled,
-                        onSelect = { onUpdateAction(UpdateAction.SetChannel(it)) },
-                    )
-                }
-                add {
                     val detail = when (updateUi.status) {
                         UpdateStatus.IDLE -> updateUi.currentVersion?.let { stringResource(R.string.update_dialog_current, it) }
                         UpdateStatus.CHECKING -> stringResource(R.string.screen_settings_checking)
@@ -76,6 +62,28 @@ internal fun UpdateSettingsSection(
                         enabled = updateUi.status != UpdateStatus.CHECKING,
                         onClick = { onUpdateAction(UpdateAction.CheckNow) })
                 }
+                val directOffer=updateUi.status==UpdateStatus.AVAILABLE&&updateUi.canDownload
+                reveal(directOffer) {
+                    DirectUpdateCard(updateUi,onUpdateAction)
+                }
+                reveal(!directOffer&&updateUi.latestTag!=null&&updateUi.status!=UpdateStatus.CHECKING) {
+                    NavRow(title = stringResource(R.string.screen_settings_update_view),
+                        icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })
+                }
+                add {
+                    val stableLabel = stringResource(R.string.github_update_channel_stable)
+                    val betaLabel = stringResource(R.string.github_update_channel_beta)
+                    ChoiceRow(
+                        title = stringResource(R.string.github_update_channel_title),
+                        icon = MaterialSymbols.SystemUpdate,
+                        selected = updateUi.channel,
+                        options = ReleaseChannel.entries,
+                        display = { if (it == ReleaseChannel.STABLE) stableLabel else betaLabel },
+                        note = stringResource(R.string.github_update_channel_warning),
+                        enabled = updateUi.channelSwitchEnabled,
+                        onSelect = { onUpdateAction(UpdateAction.SetChannel(it)) },
+                    )
+                }
                 add {
                     NavRow(title = stringResource(R.string.update_history_title),
                         searchTerms = listOf(stringResource(R.string.update_history_offline)),
@@ -89,14 +97,6 @@ internal fun UpdateSettingsSection(
                         note = stringResource(R.string.updater_installer_info),
                         enabled = updateUi.channelSwitchEnabled,
                         onSelect = { onUpdateAction(UpdateAction.SetInstallerRoute(it)) })
-                }
-                val directOffer=updateUi.status==UpdateStatus.AVAILABLE&&updateUi.canDownload
-                reveal(directOffer) {
-                    DirectUpdateCard(updateUi,onUpdateAction)
-                }
-                reveal(!directOffer&&updateUi.latestTag!=null&&updateUi.status!=UpdateStatus.CHECKING) {
-                    NavRow(title = stringResource(R.string.screen_settings_update_view),
-                        icon = MaterialSymbols.Info, onClick = { onUpdateAction(UpdateAction.ShowOffer) })
                 }
                 add {
                     SettingToggleRow(title = stringResource(R.string.screen_settings_auto_update),

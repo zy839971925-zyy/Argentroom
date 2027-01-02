@@ -329,16 +329,19 @@ internal data class CaptureDevelopExposure(
     val mode:SpCameraMetering,
     val filmCompensationEv:Float,
     val frozen:ExposureMeterAnchor?=null,
+    val sceneMeterEv:Double?=null,
 ){
     init {
         require(filmCompensationEv.isFinite()&&filmCompensationEv in SpCameraDevelop.EV_MIN..SpCameraDevelop.EV_MAX)
         require(frozen==null||frozen.method==mode.method)
+        require(sceneMeterEv == null || (sceneMeterEv.isFinite() && mode != SpCameraMetering.OFF))
         frozen?.let{anchor->
             if(anchor.method=="adaptive_matrix")require(anchor.x==null&&anchor.y==null&&anchor.rotation==null)
         }
     }
     fun json()=JSONObject().put("mode",mode.name).put("filmEV",filmCompensationEv.toDouble()).apply{
         frozen?.let{put("frozen",it.json())}
+        sceneMeterEv?.let{put("sceneMeterEV",it)}
     }
     companion object {
         fun from(p:CameraParams):CaptureDevelopExposure?=runCatching{
@@ -366,7 +369,8 @@ internal data class CaptureDevelopExposure(
                 }
                 requireNotNull(ExposureMeterAnchor.read(a))
             }else null
-            CaptureDevelopExposure(mode,ev.toFloat(),anchor)
+            val measured = if(j.has("sceneMeterEV")) (j.get("sceneMeterEV") as Number).toDouble() else null
+            CaptureDevelopExposure(mode,ev.toFloat(),anchor,measured)
         }.getOrNull()
     }
 }
@@ -435,6 +439,8 @@ internal class CameraAttemptFacts(val input:CaptureActualInput,val fallback:Capt
     var rendered:CaptureRenderGeometry?=null
     var encoded:CaptureExtent?=null
     var developExposure:CaptureDevelopExposure?=null
+
+    fun observeFilmMeter(ev:Double) { if(ev.isFinite()) developExposure=developExposure?.copy(sceneMeterEv=ev) }
 
     fun observeDevelopExposure(params:CameraParams) { developExposure=CaptureDevelopExposure.from(params) }
 

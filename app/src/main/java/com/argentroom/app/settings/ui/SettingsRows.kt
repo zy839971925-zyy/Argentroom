@@ -168,6 +168,7 @@ internal fun NavRow(
     icon: ImageVector? = null,
     /** Trailing hint: chevron for a choice or sub-screen, open-in-new for a link. */
     trailing: ImageVector? = null,
+    expanded: Boolean? = null,
 ) {
     val reduce = LocalSpReduceMotion.current
     val contact = remember { MutableInteractionSource() }
@@ -216,12 +217,16 @@ internal fun NavRow(
         }
         }
         if (trailing != null) {
+            val turn = if (expanded == null) null else animateFloatAsState(
+                if (expanded) 180f else 0f,
+                if (reduce) SpMotion.snap() else SpMotion.smooth028(), label = "settingsDisclosure",
+            )
             Icon(
                 trailing,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 12.dp).size(20.dp).graphicsLayer {
-                    translationX = lean.value * leanDistance.toPx()
+                    if (turn != null) rotationZ = turn.value else translationX = lean.value * leanDistance.toPx()
                 },
             )
         }
