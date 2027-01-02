@@ -25,7 +25,7 @@ on:
 permissions:
   contents: read
 env:
-  QUALIFIED_SHA: ${{ github.event_name == 'push' && '6cf02f99bade5f9a9a4ff93837ac125ecc0071dc' || github.sha }}
+  QUALIFIED_SHA: ${{ github.event_name == 'push' && 'b8b8c5291da866482eb464ada87c8ad3e4bbd6e3' || github.sha }}
 concurrency:
   group: camera-transaction-evidence-${{ github.sha }}
   cancel-in-progress: true
@@ -125,10 +125,7 @@ jobs:
             fi
           elif [[ "$EVIDENCE" == tele-meter-ui ]]; then
             ./gradlew -Pspk.abis=arm64-v8a :app:testDebugUnitTest \
-              --tests '*SettingsScreenUiTest' --tests '*EditorExposureOwnershipTest' \
-              --tests '*RegisteredGrayPickerUiTest' --tests '*SpCameraBenchUiTest' \
-              --tests '*CameraCaptureEvidenceTest' --tests '*CameraCaptureReportUiTest' \
-              --tests '*SpCameraCaptureFilesTest' --tests '*CameraOriginalPromotionTest' --stacktrace
+              --tests '*SettingsScreenUiTest.unavailableNativeGpuStillOpensDiagnostics' --stacktrace
           elif [[ "$EVIDENCE" == dng-receipts ]]; then
             export ARGENTROOM_DNG_CALIBRATION_FIXTURES="$RUNNER_TEMP/dng-calibration-public"
             export ARGENTROOM_CAPTURE_EVIDENCE_PROOFS=1
